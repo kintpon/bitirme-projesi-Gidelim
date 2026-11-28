@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gidelim.app.R
 import com.gidelim.app.data.EventRepository
+import com.gidelim.app.data.FriendRepository
 import com.gidelim.app.data.ProfileRepository
 import com.gidelim.app.data.Review
 
@@ -46,6 +47,7 @@ fun ProfileScreen(
     onEventClick: (Int) -> Unit,
     onEditProfile: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFriends: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
@@ -115,6 +117,14 @@ fun ProfileScreen(
                 StatItem(goingEvents.size, "Gidecek", Modifier.weight(1f))
                 StatItem(EventRepository.attendedCount(), "Katıldı", Modifier.weight(1f))
                 StatItem(myReviews.size, "Yorum", Modifier.weight(1f))
+                // Arkadaş sayısı: basınca Arkadaşlar ekranı
+                StatItem(
+                    FriendRepository.friends().size,
+                    "Arkadaş",
+                    Modifier
+                        .weight(1f)
+                        .clickable(onClick = onOpenFriends)
+                )
             }
         }
 

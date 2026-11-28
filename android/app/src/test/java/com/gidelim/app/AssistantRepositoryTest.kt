@@ -67,4 +67,14 @@ class AssistantRepositoryTest {
         val ids = ask("asdfgh")
         assertTrue(ids.all { EventRepository.getEvent(it)!!.category == Category.SERGI })
     }
+
+    @Test
+    fun turkceHarfsizYazilinca_deAnlar() {
+        val a = ask("ucretsiz etkinlikler")
+        assertTrue(a.isNotEmpty())
+        assertTrue(a.all { EventRepository.getEvent(it)!!.price == 0 })
+        val today = LocalDate.now().toString()
+        assertTrue(ask("bugun ne yapsam").all { EventRepository.getEvent(it)!!.date == today })
+        assertTrue(ask("atolye var mi").all { EventRepository.getEvent(it)!!.category == Category.ATOLYE })
+    }
 }

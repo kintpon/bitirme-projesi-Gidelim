@@ -221,6 +221,7 @@ fun GidelimApp() {
                 onEventClick = { openEventId = it },
                 onEditProfile = { editingProfile = true },
                 onOpenSettings = { showSettings = true },
+                onOpenFriends = { showFriends = true },
                 modifier = screenModifier
             )
         }

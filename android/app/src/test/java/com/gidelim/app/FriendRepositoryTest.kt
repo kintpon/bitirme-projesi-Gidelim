@@ -66,4 +66,10 @@ class FriendRepositoryTest {
         assertEquals(FriendStatus.FRIEND, FriendRepository.status(8))
         assertNull(FriendRepository.acceptInvite("olmayan.kisi"))
     }
+
+    @Test
+    fun arama_turkceHarfFarkiOnemsiz() {
+        assertEquals(listOf(6), FriendRepository.search("burak o").map { it.id }) // "Burak Ö."
+        assertEquals(listOf(9), FriendRepository.search("ali").map { it.id })
+    }
 }

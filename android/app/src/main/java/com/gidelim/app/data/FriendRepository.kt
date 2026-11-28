@@ -55,9 +55,9 @@ object FriendRepository {
 
     // Kullanıcı adında ya da adında geçenler ("@" ile yazılsa da olur). Boş aramada liste boş.
     fun search(query: String): List<Friend> {
-        val q = query.trim().removePrefix("@").lowercase(TR)
+        val q = normalizeText(query.trim().removePrefix("@"))
         if (q.isEmpty()) return emptyList()
-        return users.filter { it.username.contains(q) || it.name.lowercase(TR).contains(q) }
+        return users.filter { normalizeText(it.username).contains(q) || normalizeText(it.name).contains(q) }
     }
 
     // İstek gönder. Karşı taraf zaten bize istek gönderdiyse doğrudan arkadaş olunur.

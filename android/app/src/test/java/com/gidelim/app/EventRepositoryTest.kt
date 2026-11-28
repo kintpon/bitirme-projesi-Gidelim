@@ -209,4 +209,14 @@ class EventRepositoryTest {
         // Yaklaşan etkinlik listesine karışmaz
         assertTrue(EventRepository.getEvents(query = "gün batımı").isEmpty())
     }
+
+    @Test
+    fun arama_turkceHarfFarkiOnemsiz() {
+        assertEquals(EventRepository.getEvents(query = "ücretsiz").map { it.id },
+            EventRepository.getEvents(query = "ucretsiz").map { it.id })
+        assertTrue(EventRepository.getEvents(query = "ucretsiz").isNotEmpty())
+        assertEquals(EventRepository.getEvents(query = "#açıkhava").map { it.id },
+            EventRepository.getEvents(query = "#acikhava").map { it.id })
+        assertEquals(listOf(4), EventRepository.getEvents(query = "isik ve golge").map { it.id })
+    }
 }

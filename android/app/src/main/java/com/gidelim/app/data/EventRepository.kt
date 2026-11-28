@@ -94,12 +94,14 @@ object EventRepository {
     // Arama: etkinlik adı, mekân, semt, kategori ya da etiketlerde geçiyor mu?
     // "#caz" yazılırsa sadece etiketi tam "caz" olanlar.
     private fun matchesQuery(e: Event, query: String): Boolean {
-        val q = query.trim().lowercase(TR)
+        val q = normalizeText(query.trim())
         if (q.isEmpty()) return true
-        if (q.startsWith("#")) return e.tags.any { it.lowercase(TR) == q.drop(1) }
+        if (q.startsWith("#")) return e.tags.any { normalizeText(it) == q.drop(1) }
         return listOf(e.title, e.venue, e.district, e.category.label, *e.tags.toTypedArray())
-            .any { it.lowercase(TR).contains(q) }
+            .any { normalizeText(it).contains(q) }
     }
+
+
 
     // Bir tarihin seçilen tarih filtresine uyup uymadığı.
     private fun matchesDate(date: LocalDate, filter: DateFilter, today: LocalDate): Boolean {

@@ -47,30 +47,32 @@ object AssistantRepository {
     )
 
     private fun reply(question: String): ChatMessage {
-        val q = question.lowercase(TR)
+        // Türkçe harf farkı önemsiz: "bugun", "ucretsiz", "yakinimda" da anlaşılır
+        val q = normalizeText(question)
+        fun has(word: String) = normalizeText(word) in q
 
         if (listOf("merhaba", "selam", "naber").any { q.startsWith(it) } && q.length < 15) {
             return ChatMessage(false, "Merhaba! Bugün ne yapmak istersin? Konser, tiyatro, spor... ya da sadece \"hafta sonu ne var?\" diye sorabilirsin.")
         }
 
         // 1) Kategoriler
-        val categories = categoryWords.filter { (_, words) -> words.any { it in q } }.keys
+        val categories = categoryWords.filter { (_, words) -> words.any { has(it) } }.keys
 
         // 2) Tarih
         val today = LocalDate.now()
         var dateFilter = DateFilter.ALL
         var exactDay: LocalDate? = null
         when {
-            "bugün" in q || "bu akşam" in q -> exactDay = today
-            "yarın" in q -> exactDay = today.plusDays(1)
-            "hafta sonu" in q || "haftasonu" in q -> dateFilter = DateFilter.WEEKEND
-            "bu hafta" in q -> dateFilter = DateFilter.THIS_WEEK
-            "bu ay" in q -> dateFilter = DateFilter.THIS_MONTH
+            has("bugün") || has("bu akşam") -> exactDay = today
+            has("yarın") -> exactDay = today.plusDays(1)
+            has("hafta sonu") || has("haftasonu") -> dateFilter = DateFilter.WEEKEND
+            has("bu hafta") -> dateFilter = DateFilter.THIS_WEEK
+            has("bu ay") -> dateFilter = DateFilter.THIS_MONTH
         }
 
         // 3) Ücretsiz / yakın
-        val onlyFree = "ücretsiz" in q || "bedava" in q
-        val nearby = "yakın" in q
+        val onlyFree = has("ücretsiz") || has("bedava")
+        val nearby = has("yakın")
         val hasLocation = LocationRepository.userLocation != null
 
         val understood = categories.isNotEmpty() || dateFilter != DateFilter.ALL ||

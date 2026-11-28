@@ -64,6 +64,7 @@ fun GroupsScreen(
     modifier: Modifier = Modifier
 ) {
     val requestCount = FriendRepository.incomingRequests().size
+    val friendCount = FriendRepository.friends().size
     val groups = GroupRepository.myGroups()
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -80,28 +81,44 @@ fun GroupsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                // Arkadaşlar: gelen istek varsa sayısı ikonun üstünde
-                Box {
-                    IconButton(onClick = onOpenFriends) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_person_add),
-                            contentDescription = "Arkadaşlar",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    if (requestCount > 0) {
-                        Text(
-                            text = "$requestCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
-                    }
-                }
                 Button(onClick = onCreateGroup) { Text("+ Yeni grup") }
+            }
+        }
+        // Arkadaşlar satırı: kaç arkadaş var, yeni istek var mı; basınca Arkadaşlar ekranı
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenFriends)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_person_add),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Arkadaşlar", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (requestCount > 0) "$friendCount arkadaş · $requestCount yeni istek"
+                                   else "$friendCount arkadaş · ara ya da davet et",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (requestCount > 0) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         if (groups.isEmpty()) {
