@@ -1,0 +1,70 @@
+package com.gidelim.app
+
+import com.gidelim.app.data.AssistantRepository
+import com.gidelim.app.data.Category
+import com.gidelim.app.data.EventRepository
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+// Asistanın kurallı cevapları (Yankı'nın modeli gelene kadar).
+class AssistantRepositoryTest {
+
+    private fun ask(q: String): List<Int> {
+        val before = AssistantRepository.messages.size
+        AssistantRepository.send(q)
+        assertEquals(before + 2, AssistantRepository.messages.size) // soru + cevap
+        val answer = AssistantRepository.messages.last()
+        assertFalse(answer.fromUser)
+        assertTrue(answer.eventIds.size <= 3)
+        return answer.eventIds
+    }
+
+    @Test
+    fun bosMesajGonderilmez() {
+        val before = AssistantRepository.messages.size
+        AssistantRepository.send("   ")
+        assertEquals(before, AssistantRepository.messages.size)
+    }
+
+    @Test
+    fun haftaSonu_sadeceHaftaSonuEtkinlikleri() {
+        val today = LocalDate.now()
+        val sunday = today.with(DayOfWeek.SUNDAY)
+        val start = if (today.dayOfWeek >= DayOfWeek.SATURDAY) today else today.with(DayOfWeek.SATURDAY)
+        ask("Bu hafta sonu ne var?").forEach { id ->
+            val d = LocalDate.parse(EventRepository.getEvent(id)!!.date)
+            assertTrue(!d.isBefore(start) && !d.isAfter(sunday))
+        }
+    }
+
+    @Test
+    fun ucretsiz_sadeceUcretsizler() {
+        val ids = ask("Ücretsiz etkinlikler")
+        assertTrue(ids.isNotEmpty())
+        assertTrue(ids.all { EventRepository.getEvent(it)!!.price == 0 })
+    }
+
+    @Test
+    fun tiyatro_sadeceTiyatrolar() {
+        val ids = ask("Tiyatro oyunu önerir misin")
+        assertTrue(ids.isNotEmpty())
+        assertTrue(ids.all { EventRepository.getEvent(it)!!.category == Category.TIYATRO })
+    }
+
+    @Test
+    fun bugun_sadeceBugununEtkinlikleri() {
+        val today = LocalDate.now().toString()
+        assertTrue(ask("Bugün ne yapsam?").all { EventRepository.getEvent(it)!!.date == today })
+    }
+
+    @Test
+    fun anlasilmayanMesaj_ilgiAlaniOnerisi() {
+        EventRepository.setInterests(setOf(Category.SERGI))
+        val ids = ask("asdfgh")
+        assertTrue(ids.all { EventRepository.getEvent(it)!!.category == Category.SERGI })
+    }
+}
