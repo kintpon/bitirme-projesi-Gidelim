@@ -1,0 +1,11 @@
+# Supabase CLI ayarları (sadece CLI kullanılırsa gerekli).
+# Diğer bütün ayarlar CLI varsayılanlarıyla gelir.
+project_id = "gidelim"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+# push fonksiyonu Database Webhook'tan çağrılır; kendi gizli başlığıyla korunur.
+[functions.push]
+verify_jwt = false

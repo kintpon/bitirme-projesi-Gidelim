@@ -1,0 +1,13 @@
+{
+  "name": "gidelim-backend-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gidelim Supabase SQL testleri (PGlite ile, Docker gerekmez)",
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}
