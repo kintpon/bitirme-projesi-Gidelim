@@ -204,7 +204,10 @@ Davet linkinin uygulamayı açması için `web/davet/index.html` hazır: `PACKAG
 | Ayrıl | `rpc("leave_group", {p_group_id})` – yönetici ayrılırsa yönetim en eski üyeye geçer |
 | Etkinlik öner | `rpc("suggest_event_to_group", {p_group_id, p_event_id})` |
 | Öneriler + oylar | `from("v_group_suggestions").select { filter { eq("group_id", gid) } }` → `event_name, event_date, event_time, yes_count, no_count, my_vote (true/false/null)` |
+| Kim ne oy verdi? | `from("group_votes").select { filter { eq("suggestion_id", sid) } }` → `user_id, going` (`GroupPlan.going` / `notGoing` için) |
 | Varım / Yokum | `rpc("vote_group_suggestion", {p_suggestion_id, p_going})` |
+
+> **Android modelleriyle 3 küçük not:** (1) `User`/`Friend`/`Group.adminId` ID'leri sahte veride `Int`, Supabase'te **UUID (`String`)**'dir. (2) `suggest_event_to_group` sonrası önereni otomatik "Varım" yapmak için arkasından `vote_group_suggestion(id, true)` çağırabilirsin. (3) `KvkkText.kt` madde 4'e göre konum telefonda kalacaksa `search_events`'te `p_lat`/`p_lng` göndermeyebilirsin.
 
 ### "Senin için" ve Asistan
 

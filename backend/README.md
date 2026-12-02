@@ -51,7 +51,7 @@ web/davet/index.html           WhatsApp'ta tıklanabilir davet sayfası (GitHub 
 cd backend
 npx supabase login
 npx supabase link --project-ref <proje-ref>      # URL'deki https://<proje-ref>.supabase.co
-npx supabase db push                             # migrations klasörünü yükler
+npx supabase db push --remote                    # migrations klasörünü yükler
 npx supabase functions deploy delete-account recommendations assistant
 npx supabase functions deploy push --no-verify-jwt
 ```
@@ -96,7 +96,7 @@ npm install
 npm test
 ```
 
-Veritabanı değişikliği yapınca: yeni bir `migrations/2026..._aciklama.sql` dosyası ekle (eskileri değiştirme), testi çalıştır, `npx supabase db push`.
+Veritabanı değişikliği yapınca: yeni bir `migrations/2026..._aciklama.sql` dosyası ekle (eskileri değiştirme), testi çalıştır, `npx supabase db push --remote`.
 
 ## Yapılmayı bekleyenler (ekip kararı / hesap gerektiren)
 
