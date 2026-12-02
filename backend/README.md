@@ -1,0 +1,108 @@
+# Gidelim Backend (Supabase)
+
+Backend olarak **Supabase** kullanılıyor. Giriş (e-posta + Google), Postgres veritabanı, dosya depolama ve sunucu fonksiyonları tek yerden geliyor; ayrıca sunucu kurmamız gerekmiyor. Ücretsiz plan bitirme projesine yetiyor.
+
+| Konu | Karar |
+|---|---|
+| Servis | Supabase (Postgres + Auth + Storage + Edge Functions) |
+| Sunucu ülkesi | **Almanya – Frankfurt (eu-central-1)**. Yurt dışında olduğu için KVKK metnindeki "yurt dışına aktarım" cümlesi **kalır**. |
+| Oturum anahtarı (token) | Supabase JWT. Access token **1 saat** geçerli, refresh token ile otomatik yenilenir (supabase-kt bunu kendisi yapar). İstekte `Authorization: Bearer <token>` başlığıyla gider. |
+| Hesap silme | Tüm veriler **hemen** silinir (cascade). Ücretsiz planda otomatik yedek yok; ücretli plana geçilirse yedeklerden en geç 7 gün içinde düşer. |
+| Bildirimler | Uygulama içi bildirimler `notifications` tablosunda; telefona push için Firebase Cloud Messaging (`push` fonksiyonu). |
+
+## Klasör yapısı
+
+```
+backend/
+  supabase/
+    migrations/
+      20261202000001_schema.sql         tablolar, tipler, RLS güvenlik kuralları
+      20261202000002_api.sql            tetikleyiciler, view'lar, API fonksiyonları (RPC)
+      20261202000003_storage.sql        avatars / event-images depoları
+      20261202000004_notifications.sql  bildirim tetikleyicileri
+      20261202000005_cron.sql           her gün "Katıldın mı?" bildirimi (pg_cron)
+    seed.sql                            20 örnek etkinlik (tarihler çalıştırılan güne göre)
+    functions/
+      delete-account/   hesabı + tüm verileri siler
+      recommendations/  "Senin için" (Yankı'nın modeli yoksa SQL yedeği)
+      assistant/        LLM asistan (Yankı'nın LLM'i yoksa anahtar kelime yedeği)
+      push/             FCM push bildirimi
+    config.toml
+  events_template.csv   etkinlikleri toplu girmek için CSV şablonu
+  tests/                SQL testleri (54 test, Docker gerekmez)
+docs/
+  KUBRA_MOBIL_ENTEGRASYON.md   her ekranın hangi çağrıyı yapacağı + Kotlin örnekleri
+  YANKI_MODEL.md               öneri modeli ve asistanın giriş/çıkışı, verinin nereden alınacağı
+  KVKK_NOTLARI.md              KVKK metnindeki boşluklar için backend cevapları
+web/davet/index.html           WhatsApp'ta tıklanabilir davet sayfası (GitHub Pages)
+```
+
+## Kurulum (bir kez, ~15 dk) – en kolay yol: sadece tarayıcı
+
+1. https://supabase.com → **New project**. Ad: `gidelim`, Region: **Central EU (Frankfurt)**. Veritabanı şifresini bir yere kaydet.
+2. **SQL Editor → New query**. `supabase/migrations/` içindeki dosyaları **sırayla** (0001 → 0005) yapıştırıp **Run**. Sonra `supabase/seed.sql`'i çalıştır (örnek etkinlikler).
+3. **Authentication → Sign In / Providers → Email**: geliştirme süresince **Confirm email** kapalı olsun (yoksa kayıttan sonra e-posta onayı ister).
+4. **Edge Functions**: Dashboard'daki **Deploy a new function → Via Editor** ile her klasördeki `index.ts`'yi aynı adla yapıştır (`_shared/util.ts` içeriğini dosyanın başına koyman gerekir) **ya da** CLI ile (önerilen, aşağıda).
+5. **Project Settings → API**: `Project URL` ve `anon / publishable key`'i Kübra'ya ver. (Bu anahtar uygulamaya gömülebilir; güvenlik RLS kurallarıyla sağlanıyor. `service_role` anahtarını **asla** uygulamaya koyma.)
+
+### CLI ile (migration + fonksiyon yükleme)
+
+```powershell
+cd backend
+npx supabase login
+npx supabase link --project-ref <proje-ref>      # URL'deki https://<proje-ref>.supabase.co
+npx supabase db push                             # migrations klasörünü yükler
+npx supabase functions deploy delete-account recommendations assistant
+npx supabase functions deploy push --no-verify-jwt
+```
+
+Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
+
+## Etkinlik girme (ekip)
+
+- Tek tek: **Table Editor → events → Insert row**. `tags` alanına `{caz,canlımüzik}` biçiminde yaz (`#` koyma, koysan da otomatik silinir).
+- Toplu: `events_template.csv`'yi Excel/Sheets'te doldur → **Table Editor → events → Insert → Import data from CSV**. `id` ve `created_at` sütunlarını boş bırak.
+- Görsel: **Storage → event-images**'e yükle, dosyanın **public URL**'ini `image_url`'e yapıştır.
+- Kategori sadece: `KONSER, TIYATRO, SPOR, SERGI, FESTIVAL, ATOLYE, STANDUP`.
+
+## Google ile giriş (Tuğra + Kübra)
+
+1. Google Cloud Console'da proje aç → **OAuth consent screen**.
+2. **Credentials → OAuth client ID**:
+   - *Web application* tipinde bir tane (Client ID + Secret) → Supabase **Authentication → Providers → Google**'a yapıştır.
+   - *Android* tipinde bir tane: paket adı + Kübra'nın vereceği **SHA-1** parmak izi (`./gradlew signingReport`).
+3. Uygulama Credential Manager ile Google ID token alır, Supabase'e verir (ayrıntı: Kübra'nın dokümanı). Kullanıcı adı Google hesabında olmadığı için e-postadan otomatik üretilir (örn. `mehmet.k`), kullanıcı profilden değiştirebilir.
+
+## Bildirimler (adım 6)
+
+- Uygulama içi bildirimler zaten çalışıyor: arkadaşlık isteği / kabul, gruba etkinlik önerisi tetikleyicilerle `notifications` tablosuna düşer; "Katıldın mı?" her gün 10:00'da (`0005_cron.sql`) eklenir.
+- Telefona push için:
+  1. Firebase Console'da projeye Android uygulamasını ekle (Kübra `google-services.json`'ı alır).
+  2. **Project settings → Service accounts → Generate new private key** → JSON.
+  3. `npx supabase secrets set FIREBASE_SERVICE_ACCOUNT="$(Get-Content servis-hesabi.json -Raw)" PUSH_WEBHOOK_SECRET=<uzun-rastgele-metin>`
+  4. Dashboard **Database → Webhooks → Create**: tablo `notifications`, olay `INSERT`, tip **Supabase Edge Functions** → `push`, HTTP header `x-webhook-secret: <aynı metin>`.
+
+## Davet bağlantısı
+
+Her kullanıcının sabit bir `invite_code`'u var (`profiles` tablosunda). Bağlantı: `https://<web-adresi>/davet/?kod=<invite_code>`. QR kod da aynı bağlantıyı içerir. Web adresi için en kolayı GitHub Pages: repo **Settings → Pages**, klasör `/web`. Uygulama açılınca `accept_invite(kod)` çağrılır ve iki kişi doğrudan arkadaş olur.
+
+## Testler
+
+Supabase'i taklit eden gerçek bir Postgres (PGlite) içinde migration'ları ve seed'i yükleyip API'yi ve güvenlik kurallarını dener:
+
+```powershell
+cd backend/tests
+npm install
+npm test
+```
+
+Veritabanı değişikliği yapınca: yeni bir `migrations/2026..._aciklama.sql` dosyası ekle (eskileri değiştirme), testi çalıştır, `npx supabase db push`.
+
+## Yapılmayı bekleyenler (ekip kararı / hesap gerektiren)
+
+- [ ] Supabase projesini açıp URL + anon key'i Kübra'ya vermek (yukarıdaki kurulum)
+- [ ] Gerçek etkinliklerin girilmesi (ekip)
+- [ ] Google Cloud OAuth istemcileri (Kübra'nın SHA-1'i ile)
+- [ ] Firebase projesi + push secret'ları
+- [ ] Davet web adresi (GitHub Pages) ve uygulama paket adı
+- [ ] Yankı: `RECOMMENDER_URL` ve `LLM_URL` (ya da fonksiyonların içine doğrudan) – bkz. `docs/YANKI_MODEL.md`

@@ -1,0 +1,38 @@
+<!doctype html>
+<!--
+  Gidelim davet sayfası. WhatsApp'ta tıklanabilir https bağlantısı için.
+  Örnek: https://<ekip>.github.io/gidelim/davet/?kod=ab12cd34ef
+  Barındırma: GitHub Pages (repo Settings > Pages > Branch: main, klasör: /web)
+  KÜBRA: PACKAGE_NAME'i uygulamanın paket adıyla değiştir ve AndroidManifest'te
+  gidelim://davet/<kod> şemasını dinleyen bir intent-filter ekle; uygulama
+  açılınca supabase.postgrest.rpc("accept_invite", {"p_code": kod}) çağrılır.
+-->
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gidelim'e davetlisin</title>
+  <meta property="og:title" content="Gidelim'e davetlisin">
+  <meta property="og:description" content="Arkadaşın seni Gidelim'e davet etti. Etkinlikleri birlikte keşfedin!">
+  <style>
+    body { font-family: system-ui, sans-serif; text-align: center; padding: 48px 24px; color: #222; }
+    a.btn { display: inline-block; margin-top: 24px; padding: 14px 28px; border-radius: 12px;
+            background: #6c4cf1; color: #fff; text-decoration: none; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Gidelim</h1>
+  <p>Arkadaşın seni Gidelim'e davet etti.</p>
+  <a class="btn" id="open" href="#">Uygulamada aç</a>
+  <p id="hint" style="margin-top:24px;color:#777"></p>
+  <script>
+    const PACKAGE_NAME = "com.gidelim.app"; // TODO(Kübra): gerçek paket adı
+    const code = new URLSearchParams(location.search).get("kod") || "";
+    const intent = "intent://davet/" + encodeURIComponent(code) +
+      "#Intent;scheme=gidelim;package=" + PACKAGE_NAME + ";end";
+    document.getElementById("open").href = intent;
+    if (/android/i.test(navigator.userAgent) && code) location.href = intent;
+    else document.getElementById("hint").textContent = "Bu bağlantıyı Android telefonunda aç.";
+  </script>
+</body>
+</html>
