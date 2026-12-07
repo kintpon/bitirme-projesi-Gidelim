@@ -35,7 +35,7 @@ sb = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE
 
 interactions = pd.DataFrame(sb.table("v_training_interactions").select("*").execute().data)
 events       = pd.DataFrame(sb.table("v_events").select("*").execute().data)
-profiles     = pd.DataFrame(sb.table("profiles").select("id, interests").execute().data)
+profiles     = pd.DataFrame(sb.table("profiles").select("id, interests, interest_tags").execute().data)
 ```
 
 Not: Veri 1000 satırı geçince Supabase sayfalı döner; `.range(offset, offset + 999)` ile döngü kurarak tamamını çekebilirsin.
@@ -60,10 +60,12 @@ Gövde:
   "user_id": "a1b2c3d4-...",
   "limit": 10,
   "interests": ["KONSER", "STANDUP"],
+  "interest_tags": ["rock", "caz"],
   "candidate_event_ids": [2, 3, 4, 5, 6, 7, 8, 9, 10]
 }
 ```
 
+- `interest_tags`: Kullanıcının seçtiği alt tür etiketleri (küçük harf, `#` olmadan; örn. `rock`, `basketbol`, `elsanatı`).
 - `candidate_event_ids`: **yalnızca gelecekteki** ve kullanıcının henüz "Gidiyorum" demediği etkinliklerin id listesi.
 - Zaman aşımı: **5 saniye** (daha uzun sürerse backend otomatik olarak SQL yedeğine düşer).
 
@@ -76,9 +78,9 @@ Gövde:
 ```
 
 ### Kurallar (rapordaki maddeler)
-1. **Çeşitlilik (etik maddesi):** Hep aynı kategoriden etkinlik gelmemeli (ör. ilk 10 öneride tek kategori baskın olmasın, MMR / kategori cezası vb. uygulanabilir).
+1. **Alt tür önceliği + çeşitlilik (etik maddesi):** `interest_tags` seçen kullanıcıda o alt türe uyan etkinlikler ilk sıralarda olmalı; ama listenin tamamı tek türden/kategoriden oluşmamalı (ör. MMR / kategori cezası).
 2. **Geçmiş etkinlik yok:** Sadece `candidate_event_ids` içinden seç. (Yanlışlıkla başka id dönersen backend eler.)
-3. **Yeni kullanıcı (cold start):** Kullanıcının etkileşim geçmişi yoksa `interests` alanına göre öneri üret; o da boşsa popüler / yakın tarihli çeşitli etkinlikler döndür.
+3. **Yeni kullanıcı (cold start):** Kullanıcının etkileşim geçmişi yoksa `interests` ve `interest_tags` alanlarına göre öneri üret; o da boşsa popüler / yakın tarihli çeşitli etkinlikler döndür.
 
 ---
 
@@ -104,6 +106,7 @@ Gövde:
     { "role": "assistant", "text": "Merhaba! Sana nasıl yardımcı olabilirim?" }
   ],
   "interests": ["KONSER", "SERGI"],
+  "interest_tags": ["caz", "fotoğraf"],
   "today": "2026-12-02",
   "events": [
     {
@@ -115,7 +118,9 @@ Gövde:
       "date": "2026-12-07",
       "time": "19:00",
       "price": 0,
-      "tags": ["akustik", "ücretsiz", "canlımüzik"]
+      "tags": ["alternatif", "ücretsiz", "canlımüzik"],
+      "student_discount": false,
+      "accessible": true
     }
   ]
 }
@@ -164,6 +169,7 @@ class RecReq(BaseModel):
     user_id: str
     limit: int = 10
     interests: list[str] = []
+    interest_tags: list[str] = []
     candidate_event_ids: list[int] = []
 
 @app.post("/recommend")
@@ -177,6 +183,7 @@ class AssistantReq(BaseModel):
     message: str
     history: list[dict] = []
     interests: list[str] = []
+    interest_tags: list[str] = []
     today: str
     events: list[dict] = []
 

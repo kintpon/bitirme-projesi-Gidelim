@@ -1,3 +1,3 @@
-name,category,venue,district,date,time,price,description,tags,latitude,longitude,image_url
-Örnek Konser,KONSER,Zorlu PSM,Beşiktaş,2027-01-15,21:00:00,500,Kısa açıklama,"{rock,canlımüzik}",41.0670,29.0170,
-Örnek Ücretsiz Sergi,SERGI,Pera Müzesi,Beyoğlu,2027-01-20,11:00:00,0,Kısa açıklama,"{fotoğraf,ücretsiz}",41.0318,28.9750,
+name,category,venue,district,date,time,price,description,tags,latitude,longitude,image_url,student_discount,accessible
+Örnek Konser,KONSER,Zorlu PSM,Beşiktaş,2027-01-15,21:00:00,500,Kısa açıklama,"{rock,canlımüzik}",41.0670,29.0170,,true,true
+Örnek Ücretsiz Sergi,SERGI,Pera Müzesi,Beyoğlu,2027-01-20,11:00:00,0,Kısa açıklama,"{fotoğraf,müze,ücretsiz}",41.0318,28.9750,,false,true

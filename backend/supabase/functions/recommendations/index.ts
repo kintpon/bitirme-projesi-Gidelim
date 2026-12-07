@@ -10,7 +10,7 @@
 //        supabase secrets set RECOMMENDER_URL=https://... RECOMMENDER_TOKEN=...
 //      Bu fonksiyon o adrese şu isteği atar:
 //        POST { "user_id": "...", "limit": 10, "interests": ["KONSER"],
-//               "candidate_event_ids": [...] }
+//               "interest_tags": ["rock", "caz"], "candidate_event_ids": [...] }
 //      ve şu cevabı bekler: { "event_ids": [ ... ] }
 //   b) Modeli doğrudan aşağıdaki callModel() içine TypeScript olarak yaz.
 import { adminClient, getUser, json, preflight, readJson, todayTr } from "../_shared/util.ts";
@@ -19,6 +19,7 @@ type ModelInput = {
   user_id: string;
   limit: number;
   interests: string[];
+  interest_tags: string[];
   candidate_event_ids: number[]; // gelecekteki ve kullanıcının henüz "Gidiyorum" demediği etkinlikler
 };
 
@@ -50,7 +51,7 @@ Deno.serve(async (req) => {
   // Aday etkinlikler: gelecekte olan ve Gidiyorum denmemiş
   const admin = adminClient();
   const [{ data: profile }, { data: events }, { data: going }] = await Promise.all([
-    admin.from("profiles").select("interests").eq("id", auth.user.id).single(),
+    admin.from("profiles").select("interests, interest_tags").eq("id", auth.user.id).single(),
     admin.from("events").select("id").gte("date", todayTr()).limit(1000),
     admin.from("going").select("event_id").eq("user_id", auth.user.id),
   ]);
@@ -63,6 +64,7 @@ Deno.serve(async (req) => {
       user_id: auth.user.id,
       limit,
       interests: (profile?.interests as string[]) ?? [],
+      interest_tags: (profile?.interest_tags as string[]) ?? [],
       candidate_event_ids: candidates,
     });
     if (ids && ids.length > 0) {

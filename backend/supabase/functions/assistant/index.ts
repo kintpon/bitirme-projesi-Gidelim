@@ -20,10 +20,11 @@ import { getUser, json, preflight, readJson, todayTr } from "../_shared/util.ts"
 type EventLite = {
   id: number; name: string; category: string; venue: string; district: string;
   date: string; time: string; price: number; tags: string[];
+  student_discount: boolean; accessible: boolean;
 };
 type LlmInput = {
   user_id: string; message: string; history: unknown[]; interests: string[];
-  today: string; events: EventLite[];
+  interest_tags: string[]; today: string; events: EventLite[];
 };
 type Answer = { reply: string; event_ids: number[] };
 
@@ -93,19 +94,27 @@ Deno.serve(async (req) => {
   const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
   const today = todayTr();
 
-  const { data: profile } = await auth.client.from("profiles").select("interests").eq("id", auth.user.id).single();
+  const { data: profile } = await auth.client
+    .from("profiles")
+    .select("interests, interest_tags")
+    .eq("id", auth.user.id)
+    .single();
   const interests = (profile?.interests as string[]) ?? [];
+  const interestTags = (profile?.interest_tags as string[]) ?? [];
 
   // Yaklaşan etkinlikler (LLM'e bağlam olarak ve doğrulama için)
   const { data: upcoming } = await auth.client.rpc("search_events", { p_limit: 100 });
   const events: EventLite[] = (upcoming ?? []).map((e: EventLite) => ({
     id: e.id, name: e.name, category: e.category, venue: e.venue, district: e.district,
     date: e.date, time: e.time, price: e.price, tags: e.tags,
+    student_discount: Boolean(e.student_discount), accessible: Boolean(e.accessible),
   }));
   const valid = new Set(events.map((e) => e.id));
 
   try {
-    const ans = await callLLM({ user_id: auth.user.id, message, history, interests, today, events });
+    const ans = await callLLM({
+      user_id: auth.user.id, message, history, interests, interest_tags: interestTags, today, events,
+    });
     if (ans) {
       const ids = [...new Set(ans.event_ids)].filter((id) => valid.has(id)).slice(0, 3);
       return json({ reply: ans.reply, event_ids: ids, source: "llm" });
