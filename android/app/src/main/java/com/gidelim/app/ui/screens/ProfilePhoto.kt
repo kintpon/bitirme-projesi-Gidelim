@@ -1,5 +1,7 @@
 package com.gidelim.app.ui.screens
 
+import com.gidelim.app.R
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -101,7 +103,7 @@ fun ProfileAvatar(
         if (photo != null) {
             Image(
                 bitmap = photo,
-                contentDescription = "Profil fotoğrafı",
+                contentDescription = stringResource(R.string.photo_profile),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )

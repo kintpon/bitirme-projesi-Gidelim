@@ -3,6 +3,7 @@ package com.gidelim.app
 import com.gidelim.app.data.AssistantRepository
 import com.gidelim.app.data.Category
 import com.gidelim.app.data.EventRepository
+import com.gidelim.app.data.SettingsRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,7 +16,7 @@ class AssistantRepositoryTest {
 
     private fun ask(q: String): List<Int> {
         val before = AssistantRepository.messages.size
-        AssistantRepository.send(q)
+        runSync { AssistantRepository.send(q) }
         assertEquals(before + 2, AssistantRepository.messages.size) // soru + cevap
         val answer = AssistantRepository.messages.last()
         assertFalse(answer.fromUser)
@@ -26,7 +27,7 @@ class AssistantRepositoryTest {
     @Test
     fun bosMesajGonderilmez() {
         val before = AssistantRepository.messages.size
-        AssistantRepository.send("   ")
+        runSync { AssistantRepository.send("   ") }
         assertEquals(before, AssistantRepository.messages.size)
     }
 
@@ -76,5 +77,50 @@ class AssistantRepositoryTest {
         val today = LocalDate.now().toString()
         assertTrue(ask("bugun ne yapsam").all { EventRepository.getEvent(it)!!.date == today })
         assertTrue(ask("atolye var mi").all { EventRepository.getEvent(it)!!.category == Category.ATOLYE })
+    }
+
+    // ---- İngilizce sorular ----
+
+    @Test
+    fun ingilizce_ucretsiz() {
+        val ids = ask("Free events")
+        assertTrue(ids.isNotEmpty())
+        assertTrue(ids.all { EventRepository.getEvent(it)!!.price == 0 })
+    }
+
+    @Test
+    fun ingilizce_tiyatro() {
+        val ids = ask("Any theatre plays?")
+        assertTrue(ids.isNotEmpty())
+        assertTrue(ids.all { EventRepository.getEvent(it)!!.category == Category.TIYATRO })
+    }
+
+    @Test
+    fun ingilizce_bugun() {
+        val today = LocalDate.now().toString()
+        assertTrue(ask("What should I do today?").all { EventRepository.getEvent(it)!!.date == today })
+    }
+
+    @Test
+    fun ingilizce_kelimeIcindeAranmaz() {
+        // "start" içindeki "art" sergi sanılmasın
+        EventRepository.setInterests(setOf(Category.SPOR))
+        val ids = ask("start")
+        assertTrue(ids.none { EventRepository.getEvent(it)!!.category == Category.SERGI })
+    }
+
+    @Test
+    fun cevapUygulamaninDilindeGorunur() {
+        runSync { AssistantRepository.send("Ücretsiz etkinlikler") }
+        val answer = AssistantRepository.messages.last()
+        try {
+            SettingsRepository.uiEnglish = false
+            assertTrue(answer.shownText.contains("etkinlik buldum"))
+            SettingsRepository.uiEnglish = true
+            assertTrue(answer.shownText.startsWith("I found"))
+            assertTrue(AssistantRepository.messages.first().shownText.startsWith("Hi!"))
+        } finally {
+            SettingsRepository.uiEnglish = false
+        }
     }
 }

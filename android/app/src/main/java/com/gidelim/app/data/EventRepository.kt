@@ -6,45 +6,57 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.util.Locale
 
 // Tarih filtresi seçenekleri. label: ekranda görünen ad.
-enum class DateFilter(val label: String) {
-    ALL("Tümü"),
-    THIS_WEEK("Bu hafta"),
-    WEEKEND("Bu hafta sonu"),
-    THIS_MONTH("Bu ay")
+enum class DateFilter(val trLabel: String, val enLabel: String) {
+    ALL("Tümü", "All"),
+    THIS_WEEK("Bu hafta", "This week"),
+    WEEKEND("Bu hafta sonu", "This weekend"),
+    THIS_MONTH("Bu ay", "This month"),
+    CUSTOM("Tarih seç", "Pick a date"); // takvimden seçilen gün ya da aralık (from / to)
+
+    val label: String get() = localized(trLabel, enLabel)
 }
 
+// Fiyat kaydırıcısının üst sınırı; kaydırıcı en sağdaysa üst sınır yok ("1000+ ₺")
+const val PRICE_MAX = 1000
+
 // Mesafe filtresi seçenekleri. km = null: sınır yok.
-enum class DistanceFilter(val label: String, val km: Double?) {
-    ALL("Tümü", null),
+enum class DistanceFilter(private val trLabel: String, val km: Double?, private val enLabel: String = trLabel) {
+    ALL("Tümü", null, "All"),
     KM1("1 km", 1.0),
     KM5("5 km", 5.0),
-    KM10("10 km", 10.0)
+    KM10("10 km", 10.0);
+
+    val label: String get() = localized(trLabel, enLabel)
 }
 
 // Ekranlar veriyi SADECE buradan ister.
-// Backend API hazır olunca yalnızca bu dosyanın içi değişecek, ekranlar aynı kalacak.
+// Etkinlikler sunucudan (Supabase) gelir: arama, filtre ve mesafe hesabını sunucu yapar.
+// Sunucudan gelen her etkinlik burada (cache) tutulur; getEvent(id) anında cevap verir.
+// ŞİMDİLİK telefonda kalanlar (2. pakette sunucuya bağlanacak): Gidiyorum, Katıldın mı?, yorum yazma.
 object EventRepository {
 
-    // "Gidiyorum" denen etkinliklerin id'leri.
-    // Şimdilik bellekte tutuluyor: uygulama kapanınca sıfırlanır.
-    // Backend gelince (adım 14) bu bilgi sunucuya kaydedilecek.
+    // Verinin geldiği yer. MainActivity uygulamada Supabase'i koyar; testlerde sahte veri kalır.
+    var api: EventApi = FakeEventApi()
+
+    // Sunucudan şimdiye kadar gelen etkinlikler (id → etkinlik)
+    private val cache = mutableStateMapOf<Int, Event>()
+
+    // Sunucudan okunan yorumlar (etkinlik id → yorumlar)
+    private val serverReviews = mutableStateMapOf<Int, List<Review>>()
+
+    // "Gidiyorum" denen etkinliklerin id'leri. Şimdilik bellekte (2. pakette sunucuya).
     // mutableStateListOf: liste değişince bunu gösteren ekranlar kendiliğinden yenilenir.
-    // 13 ve 14: örnek geçmiş etkinlikler ("Katıldın mı?" sorusunu görebilmek için).
-    private val goingIds = mutableStateListOf(13, 14)
+    private val goingIds = mutableStateListOf<Int>()
 
     // "Katıldın mı?" cevapları: etkinlik id → true (katıldı) / false (katılmadı).
     private val attendance = mutableStateMapOf<Int, Boolean>()
 
-    // Kullanıcının bu uygulamada yazdığı yorumlar (şimdilik bellekte).
+    // Kullanıcının bu telefonda yazdığı yorumlar (2. pakette sunucuya).
     private val myReviews = mutableStateListOf<Review>()
 
-    private val TR = Locale.forLanguageTag("tr")
-
-    // Kullanıcının ilgi alanları. Telefonun hafızasına (SharedPreferences) kaydediliyor,
-    // uygulama kapanıp açılınca da duruyor. Backend gelince sunucuya taşınacak.
+    // Kullanıcının ilgi alanları. Sunucudaki profilden gelir, telefonda da saklanır.
     private val interests = mutableStateListOf<Category>()
     private var prefs: SharedPreferences? = null
 
@@ -64,75 +76,144 @@ object EventRepository {
 
     fun hasInterests(): Boolean = interests.isNotEmpty()
 
-    fun setInterests(selected: Set<Category>) {
+    // Sadece telefondaki kopyayı değiştirir; sunucuya AuthRepository.saveInterests kaydeder.
+    fun setInterests(selected: Collection<Category>) {
         interests.clear()
         interests.addAll(Category.entries.filter { it in selected }) // kategori sırasını koru
         prefs?.edit()?.putString("interests", interests.joinToString(",") { it.name })?.apply()
     }
 
-    // Etkinlikleri filtreleyip tarihe göre sıralı döndürür.
-    // categories boşsa: tüm kategoriler. maxKm: en fazla kaç km uzaklıkta (null: sınırsız).
+    // ---- Etkinlikler (sunucudan) ----
+
+    // Sunucudan gelenleri hatırla: detay, profil listeleri, asistan kartları buradan okur.
+    private fun remember(events: List<Event>): List<Event> {
+        events.forEach { cache[it.id] = it }
+        return events
+    }
+
+    // Tarih filtresini başlangıç / bitiş gününe çevirir (sunucu tarih aralığı bekliyor).
+    fun dateRange(
+        filter: DateFilter,
+        today: LocalDate = LocalDate.now(),
+        from: LocalDate? = null,
+        to: LocalDate? = null
+    ): Pair<LocalDate?, LocalDate?> {
+        val endOfWeek = today.with(DayOfWeek.SUNDAY) // bu haftanın pazarı
+        return when (filter) {
+            DateFilter.ALL -> null to null
+            DateFilter.THIS_WEEK -> today to endOfWeek
+            // Bugün hafta sonuysa bugünden pazara kadar; değilse gelecek cumartesi-pazar.
+            DateFilter.WEEKEND ->
+                (if (today.dayOfWeek >= DayOfWeek.SATURDAY) today else today.with(DayOfWeek.SATURDAY)) to endOfWeek
+            DateFilter.THIS_MONTH -> today to today.withDayOfMonth(today.lengthOfMonth())
+            DateFilter.CUSTOM -> if (from == null) null to null else from to (to ?: from)
+        }
+    }
+
+    // Etkinlik araması: sunucuya sorulur. Sunucu internet yoksa hata fırlatır (ekran "Bağlantı yok" der).
+    // categories boşsa: tüm kategoriler. maxKm: en fazla kaç km uzaklıkta (null: sınırsız; konum yoksa uygulanmaz).
     // query: arama metni ("#caz" gibi # ile başlarsa sadece o etikete bakar).
-    fun getEvents(
+    // from / to: dateFilter = CUSTOM iken seçilen günler (to yoksa tek gün).
+    // minPrice / maxPrice, studentDiscount, accessible: sunucuda henüz yok, gelen sonuçlar telefonda süzülür.
+    suspend fun search(
         categories: Set<Category> = emptySet(),
         dateFilter: DateFilter = DateFilter.ALL,
         onlyFree: Boolean = false,
         maxKm: Double? = null,
-        query: String = ""
+        query: String = "",
+        from: LocalDate? = null,
+        to: LocalDate? = null,
+        minPrice: Int = 0,
+        maxPrice: Int? = null,
+        studentDiscount: Boolean = false,
+        accessible: Boolean = false
     ): List<Event> {
-        val today = LocalDate.now()
-        return FakeData.events
-            .filter { matchesQuery(it, query) }
-            .filter { categories.isEmpty() || it.category in categories }
-            .filter { matchesDate(LocalDate.parse(it.date), dateFilter, today) }
-            .filter { !onlyFree || it.price == 0 }
-            // Mesafe: konum bilinmiyorsa filtre uygulanmaz
-            .filter { e -> maxKm == null || (LocationRepository.distanceKm(e.lat, e.lng)?.let { it <= maxKm } ?: true) }
-            .sortedWith(compareBy({ it.date }, { it.time }))
-    }
-
-    // Arama: etkinlik adı, mekân, semt, kategori ya da etiketlerde geçiyor mu?
-    // "#caz" yazılırsa sadece etiketi tam "caz" olanlar.
-    private fun matchesQuery(e: Event, query: String): Boolean {
-        val q = normalizeText(query.trim())
-        if (q.isEmpty()) return true
-        if (q.startsWith("#")) return e.tags.any { normalizeText(it) == q.drop(1) }
-        return listOf(e.title, e.venue, e.district, e.category.label, *e.tags.toTypedArray())
-            .any { normalizeText(it).contains(q) }
-    }
-
-
-
-    // Bir tarihin seçilen tarih filtresine uyup uymadığı.
-    private fun matchesDate(date: LocalDate, filter: DateFilter, today: LocalDate): Boolean {
-        val endOfWeek = today.with(DayOfWeek.SUNDAY) // bu haftanın pazarı
-        return when (filter) {
-            DateFilter.ALL -> true
-            DateFilter.THIS_WEEK -> !date.isBefore(today) && !date.isAfter(endOfWeek)
-            DateFilter.WEEKEND -> {
-                // Bugün hafta sonuysa bugünden pazara kadar; değilse gelecek cumartesi-pazar.
-                val start = if (today.dayOfWeek >= DayOfWeek.SATURDAY) today
-                            else today.with(DayOfWeek.SATURDAY)
-                !date.isBefore(start) && !date.isAfter(endOfWeek)
-            }
-            DateFilter.THIS_MONTH -> !date.isBefore(today) &&
-                date.month == today.month && date.year == today.year
-        }
+        // "Tarih seç" seçili ama gün seçilmemişse sonuç yok
+        if (dateFilter == DateFilter.CUSTOM && from == null) return emptyList()
+        val (dateFrom, dateTo) = dateRange(dateFilter, from = from, to = to)
+        val origin = if (maxKm != null) LocationRepository.origin() else null
+        val params = SearchParams(
+            query = query.trim().ifEmpty { null },
+            categories = categories,
+            dateFrom = dateFrom,
+            dateTo = dateTo,
+            freeOnly = onlyFree,
+            lat = origin?.first,
+            lng = origin?.second,
+            radiusKm = if (origin != null) maxKm else null
+        )
+        return remember(api.search(params))
+            .filter { it.price >= minPrice && (maxPrice == null || it.price <= maxPrice) }
+            .filter { !studentDiscount || it.studentDiscount }
+            .filter { !accessible || it.accessible }
     }
 
     // Aramada geçmiş etkinlikler de bulunsun (ör. yorum yazdığın konser). Arama boşsa liste boş.
-    fun searchPastEvents(query: String): List<Event> =
+    suspend fun searchPastEvents(query: String): List<Event> =
         if (query.isBlank()) emptyList()
-        else FakeData.pastEvents.filter { matchesQuery(it, query) }.sortedByDescending { it.date }
+        else remember(api.search(SearchParams(query = query.trim(), past = true)))
 
-    fun getEvent(id: Int): Event? =
-        FakeData.events.find { it.id == id } ?: FakeData.pastEvents.find { it.id == id }
+    // Daha önce sunucudan gelmiş bir etkinlik (yoksa null; o zaman loadEvent kullanılır).
+    fun getEvent(id: Int): Event? = cache[id]
+
+    // Etkinlik telefonda yoksa sunucudan getirir.
+    suspend fun loadEvent(id: Int): Event? =
+        cache[id] ?: remember(api.getEvents(listOf(id))).firstOrNull()
 
     // Etkinlik tarihi bugünden önceyse geçmiştir.
     fun isPast(event: Event): Boolean = LocalDate.parse(event.date).isBefore(LocalDate.now())
 
     fun getCurrentUser(): User =
         FakeData.currentUser.copy(name = ProfileRepository.name, interests = interests.toList())
+
+    // "Senin için": sunucudaki öneri fonksiyonundan (Yankı'nın modeli gelene kadar sunucunun yedek önericisi).
+    // Kayıtta "Öğrenciyim" / "Erişilebilir etkinlikleri öne çıkar" seçildiyse uyan etkinlikler öne geçer
+    // (aynı puandakiler sunucunun sırasında kalır).
+    suspend fun getRecommendedEvents(): List<Event> {
+        val ids = api.recommendations(10)
+        if (ids.isEmpty()) return emptyList()
+        val byId = remember(api.getEvents(ids)).associateBy { it.id }
+        return ids.mapNotNull { byId[it] } // sunucunun sırasını koru
+            .filter { !isPast(it) }
+            .sortedByDescending {
+                (if (ProfileRepository.isStudent && it.studentDiscount) 1 else 0) +
+                    (if (ProfileRepository.prefersAccessible && it.accessible) 1 else 0)
+            }
+            .take(5)
+    }
+
+    // ---- Etkileşim kaydı (Yankı'nın modeli bu veriyle öğrenecek) ----
+
+    private val viewed = mutableSetOf<Int>()           // bu oturumda VIEW gönderilenler (aynısı tekrar gitmesin)
+    private val pendingViews = mutableListOf<Int>()    // henüz gönderilmemiş VIEW'lar
+
+    // Etkinlik kartı ekranda göründü. Toplanıp birkaç saniyede bir tek seferde gönderilir.
+    fun recordView(eventId: Int) {
+        if (viewed.add(eventId)) pendingViews.add(eventId)
+    }
+
+    // Biriken VIEW'ları gönder. Hata olursa sessizce geç (kullanıcıyı etkilemesin).
+    suspend fun flushViews() {
+        if (pendingViews.isEmpty()) return
+        val batch = pendingViews.toList()
+        pendingViews.clear()
+        try {
+            api.logInteractions(batch.map { it to "VIEW" })
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        }
+    }
+
+    // Etkinlik detayı açıldı.
+    suspend fun recordClick(eventId: Int) {
+        try {
+            api.logInteractions(listOf(eventId to "CLICK"))
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        }
+    }
+
+    // ---- Gidiyorum (şimdilik telefonda) ----
 
     fun isGoing(eventId: Int): Boolean = eventId in goingIds
 
@@ -141,14 +222,16 @@ object EventRepository {
         if (!going) goingIds.remove(eventId)
     }
 
-    fun getGoingEvents(): List<Event> = getEvents().filter { it.id in goingIds }
+    // Profil > Gideceklerim: tarihi gelmemiş olanlar, tarih sırasıyla
+    fun getGoingEvents(): List<Event> =
+        goingIds.mapNotNull { cache[it] }.filter { !isPast(it) }
+            .sortedWith(compareBy({ it.date }, { it.time }))
 
-    // ---- "Katıldın mı?" ----
-    // Backend gelince bu soru bildirim olarak da gelecek; mantık aynı kalacak.
+    // ---- "Katıldın mı?" (şimdilik telefonda) ----
 
     // "Gidiyorum" denmiş, tarihi geçmiş ve henüz cevaplanmamış etkinlikler (en yeni önce).
     fun pendingAttendance(): List<Event> =
-        goingIds.mapNotNull { getEvent(it) }
+        goingIds.mapNotNull { cache[it] }
             .filter { isPast(it) && it.id !in attendance }
             .sortedByDescending { it.date }
 
@@ -159,19 +242,41 @@ object EventRepository {
 
     // Profil > "Katıldıklarım": "Katıldım" dediğin etkinlikler, en yeni önce
     fun getAttendedEvents(): List<Event> =
-        attendance.filterValues { it }.keys.mapNotNull { getEvent(it) }.sortedByDescending { it.date }
+        attendance.filterValues { it }.keys.mapNotNull { cache[it] }.sortedByDescending { it.date }
 
     fun answerAttendance(eventId: Int, attended: Boolean) {
         attendance[eventId] = attended
     }
 
-    // ---- Yorumlar ----
+    // ---- Yorumlar: okuma sunucudan, yazma şimdilik telefonda ----
 
-    private fun allReviews(): List<Review> = FakeData.reviews + myReviews
+    // Etkinliğin yorumlarını sunucudan getirir (detay sayfası açılınca).
+    suspend fun loadReviews(eventId: Int) {
+        serverReviews[eventId] = api.reviews(eventId)
+    }
+
+    private fun allReviews(eventId: Int): List<Review> =
+        serverReviews[eventId].orEmpty() + myReviews.filter { it.eventId == eventId }
 
     // Kullanıcının yazdığı yorumlar, en yeniden eskiye (Profil > Yorumların)
     // (reversed: aynı gün yazılanlarda son yazılan üstte kalsın)
     fun getMyReviews(): List<Review> = myReviews.reversed().sortedByDescending { it.date }
+
+    // Kullanıcının bu etkinliğe yazdığı yorum (yoksa null)
+    fun getMyReview(eventId: Int): Review? = myReviews.find { it.eventId == eventId }
+
+    // Yorumu düzenle: puan ve metin değişir, tarih bugün olur.
+    fun updateReview(eventId: Int, rating: Int, text: String) {
+        if (rating !in 1..5) return
+        val i = myReviews.indexOfFirst { it.eventId == eventId }
+        if (i < 0) return
+        myReviews[i] = myReviews[i].copy(rating = rating, text = text.trim(), date = LocalDate.now().toString())
+    }
+
+    // Yorumu sil. Katıldığı için sonra yeniden yorum yazabilir.
+    fun deleteReview(eventId: Int) {
+        myReviews.removeAll { it.eventId == eventId }
+    }
 
     fun hasReviewed(eventId: Int): Boolean = myReviews.any { it.eventId == eventId }
 
@@ -184,27 +289,24 @@ object EventRepository {
         myReviews.add(Review(eventId, getCurrentUser().name, rating, text.trim(), LocalDate.now().toString()))
     }
 
-    // Bir etkinliğin yorumları, en yeniden eskiye.
-    // Hesap silinince: kullanıcıya ait her şey (ilgi alanları, Gidiyorum, katılım cevapları, yorumlar) silinir.
+    // Çıkış yapınca ya da hesap silinince: kullanıcıya ait her şey telefondan silinir
+    // (ilgi alanları, Gidiyorum, katılım cevapları, yorumlar). Sonraki girişte sunucudan yeniden gelir.
     fun clearUserData() {
         goingIds.clear()
         attendance.clear()
         myReviews.clear()
         interests.clear()
+        viewed.clear()
+        pendingViews.clear()
         prefs?.edit()?.remove("interests")?.apply()
     }
 
-    fun getReviews(eventId: Int): List<Review> =
-        allReviews().filter { it.eventId == eventId }.sortedByDescending { it.date }
+    // Bir etkinliğin yorumları, en yeniden eskiye.
+    fun getReviews(eventId: Int): List<Review> = allReviews(eventId).sortedByDescending { it.date }
 
-    // Ortalama puan; hiç yorum yoksa null.
+    // Ortalama puan; hiç yorum yoksa null. Yorumlar henüz yüklenmediyse sunucunun ortalaması.
     fun getAverageRating(eventId: Int): Double? {
-        val list = allReviews().filter { it.eventId == eventId }
-        return if (list.isEmpty()) null else list.map { it.rating }.average()
+        val list = allReviews(eventId)
+        return if (list.isNotEmpty()) list.map { it.rating }.average() else cache[eventId]?.ratingAvg
     }
-
-    // "Senin için" bölümü. ŞİMDİLİK: ilgi alanlarına uyan ilk 5 etkinlik.
-    // Yankı'nın ML modeli hazır olunca öneriler buradan modelden gelecek (adım 16).
-    fun getRecommendedEvents(): List<Event> =
-        getEvents().filter { it.category in interests }.take(5)
 }

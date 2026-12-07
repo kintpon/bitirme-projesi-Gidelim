@@ -1,7 +1,9 @@
 package com.gidelim.app.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,8 +25,10 @@ import com.gidelim.app.R
 import com.gidelim.app.data.AuthRepository
 import com.gidelim.app.data.EventRepository
 import com.gidelim.app.data.FriendRepository
+import com.gidelim.app.data.SettingsRepository
 import com.gidelim.app.ui.screens.AssistantScreen
 import com.gidelim.app.ui.screens.AuthScreen
+import com.gidelim.app.ui.screens.OnboardingScreen
 import com.gidelim.app.ui.screens.CreateGroupScreen
 import com.gidelim.app.ui.screens.EditProfileScreen
 import com.gidelim.app.ui.screens.EventDetailScreen
@@ -33,10 +38,12 @@ import com.gidelim.app.ui.screens.GroupDetailScreen
 import com.gidelim.app.ui.screens.GroupsScreen
 import com.gidelim.app.ui.screens.HomeScreen
 import com.gidelim.app.ui.screens.InterestsScreen
+import com.gidelim.app.ui.screens.LoadingView
 import com.gidelim.app.ui.screens.ProfileScreen
 import com.gidelim.app.ui.screens.SettingsScreen
 import com.gidelim.app.ui.screens.ThemeScreen
 import com.gidelim.app.ui.screens.searchTag
+import kotlinx.coroutines.launch
 
 // Uygulamanın iskeleti: alt menü + hangi ekranın gösterileceği.
 // selectedTab: alt menüde seçili sekme (TAB_HOME, TAB_ASSISTANT, TAB_GROUPS, TAB_PROFILE)
@@ -65,7 +72,9 @@ fun GidelimApp() {
     var showFriends by rememberSaveable { mutableStateOf(false) }
 
     val loggedIn = AuthRepository.isLoggedIn
-    val needsOnboarding = loggedIn && !EventRepository.hasInterests()
+    val scope = rememberCoroutineScope()
+    // Profil sunucudan gelirken ilgi alanı ekranı yanlışlıkla açılmasın
+    val needsOnboarding = loggedIn && !AuthRepository.syncing && !EventRepository.hasInterests()
     val showInterests = loggedIn && (needsOnboarding || editingInterests)
 
     // Telefonun geri tuşu: düzenleme ekranındaysa Profil'e, detaydaysa listeye döner.
@@ -97,28 +106,28 @@ fun GidelimApp() {
                         selected = selectedTab == TAB_HOME,
                         onClick = { selectedTab = TAB_HOME },
                         icon = { Icon(painterResource(R.drawable.ic_home), contentDescription = null) },
-                        label = { Text("Ana Sayfa") },
+                        label = { Text(stringResource(R.string.nav_home)) },
                         colors = navColors
                     )
                     NavigationBarItem(
                         selected = selectedTab == TAB_ASSISTANT,
                         onClick = { selectedTab = TAB_ASSISTANT },
                         icon = { Icon(painterResource(R.drawable.ic_assistant), contentDescription = null) },
-                        label = { Text("Asistan") },
+                        label = { Text(stringResource(R.string.nav_assistant)) },
                         colors = navColors
                     )
                     NavigationBarItem(
                         selected = selectedTab == TAB_GROUPS,
                         onClick = { selectedTab = TAB_GROUPS },
                         icon = { Icon(painterResource(R.drawable.ic_groups), contentDescription = null) },
-                        label = { Text("Gruplar") },
+                        label = { Text(stringResource(R.string.nav_groups)) },
                         colors = navColors
                     )
                     NavigationBarItem(
                         selected = selectedTab == TAB_PROFILE,
                         onClick = { selectedTab = TAB_PROFILE },
                         icon = { Icon(painterResource(R.drawable.ic_profile), contentDescription = null) },
-                        label = { Text("Profil") },
+                        label = { Text(stringResource(R.string.nav_profile)) },
                         colors = navColors
                     )
                 }
@@ -133,12 +142,19 @@ fun GidelimApp() {
         val groupId = openGroupId
 
         when {
+            // Açılışta: telefonda kayıtlı oturum okunurken / girişten sonra profil gelirken
+            !AuthRepository.sessionChecked || (loggedIn && AuthRepository.syncing && !EventRepository.hasInterests()) ->
+                LoadingView(modifier = screenModifier.fillMaxSize())
+            !loggedIn && !SettingsRepository.introSeen -> OnboardingScreen(
+                onFinish = { SettingsRepository.markIntroSeen() },
+                modifier = screenModifier
+            )
             !loggedIn -> AuthScreen(modifier = screenModifier)
             showInterests -> InterestsScreen(
                 initial = EventRepository.getInterests().toSet(),
                 isEditing = !needsOnboarding,
                 onDone = {
-                    EventRepository.setInterests(it)
+                    scope.launch { AuthRepository.saveInterests(it) } // telefonda hemen, sunucuda arka planda
                     editingInterests = false
                 },
                 onBack = { editingInterests = false },
@@ -191,8 +207,7 @@ fun GidelimApp() {
                 onOpenTheme = { showTheme = true },
                 onEditInterests = { editingInterests = true },
                 onLogout = {
-                    AuthRepository.logout()
-                    // Tekrar girişte ana sayfadan başlasın
+                    // Çıkış SettingsScreen'de yapıldı. Tekrar girişte ana sayfadan başlasın
                     showSettings = false
                     selectedTab = TAB_HOME
                 },

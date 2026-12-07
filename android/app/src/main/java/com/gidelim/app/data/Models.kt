@@ -1,14 +1,17 @@
 package com.gidelim.app.data
 
-// Etkinlik kategorileri. label: ekranda görünen Türkçe ad.
-enum class Category(val label: String) {
-    KONSER("Konser"),
-    TIYATRO("Tiyatro"),
-    SPOR("Spor"),
-    SERGI("Sergi"),
-    FESTIVAL("Festival"),
-    ATOLYE("Atölye"),
-    STANDUP("Stand-up")
+// Etkinlik kategorileri. label: ekranda görünen ad (uygulamanın diline göre).
+// trLabel: Türkçe ad (asistan ve arama bunu da kullanır), enLabel: İngilizce ad.
+enum class Category(val trLabel: String, val enLabel: String) {
+    KONSER("Konser", "Concert"),
+    TIYATRO("Tiyatro", "Theatre"),
+    SPOR("Spor", "Sports"),
+    SERGI("Sergi", "Exhibition"),
+    FESTIVAL("Festival", "Festival"),
+    ATOLYE("Atölye", "Workshop"),
+    STANDUP("Stand-up", "Stand-up");
+
+    val label: String get() = localized(trLabel, enLabel)
 }
 
 // Bir etkinliğin tüm bilgileri.
@@ -24,7 +27,12 @@ data class Event(
     val description: String,
     val tags: List<String> = emptyList(), // etiketler, örn. "açıkhava" (ekranda #açıkhava)
     val lat: Double = 0.0,   // enlem
-    val lng: Double = 0.0    // boylam
+    val lng: Double = 0.0,   // boylam
+    val studentDiscount: Boolean = false, // öğrenci indirimi var mı
+    val accessible: Boolean = false,      // engelli erişimine uygun mu (rampa, asansör, uygun tuvalet...)
+    val imageUrl: String? = null,         // sunucudaki fotoğraf; yoksa kategori görseli gösterilir
+    val ratingAvg: Double? = null,        // sunucudaki puan ortalaması (yorum yoksa null)
+    val ratingCount: Int = 0
 )
 
 // Uygulamayı kullanan kişi.
@@ -58,5 +66,6 @@ data class GroupPlan(
     val groupId: Int,
     val eventId: Int,
     val going: Set<Int>,
-    val notGoing: Set<Int> = emptySet()
+    val notGoing: Set<Int> = emptySet(),
+    val proposedBy: Int = ME // öneriyi yapan kişi (kendisi ya da yönetici silebilir)
 )

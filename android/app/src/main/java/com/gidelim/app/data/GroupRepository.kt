@@ -25,13 +25,13 @@ object GroupRepository {
     )
 
     private val plans = mutableStateListOf(
-        GroupPlan(1, groupId = 1, eventId = 8, going = setOf(1, 2), notGoing = setOf(3)),
-        GroupPlan(2, groupId = 1, eventId = 11, going = setOf(3)),
-        GroupPlan(3, groupId = 2, eventId = 5, going = setOf(4, 5, ME))
+        GroupPlan(1, groupId = 1, eventId = 8, going = setOf(1, 2), notGoing = setOf(3), proposedBy = 1),
+        GroupPlan(2, groupId = 1, eventId = 11, going = setOf(3), proposedBy = 3),
+        GroupPlan(3, groupId = 2, eventId = 5, going = setOf(4, 5, ME), proposedBy = 5)
     )
 
     // Arkadaşlıktan çıkarılan biri hâlâ grupta olabilir; adı tüm kullanıcılardan bulunur.
-    fun nameOf(id: Int): String = if (id == ME) "Sen" else FriendRepository.user(id)?.name ?: "?"
+    fun nameOf(id: Int): String = if (id == ME) localized("Sen", "You") else FriendRepository.user(id)?.name ?: "?"
 
     // Kullanıcının üyesi olduğu gruplar
     fun myGroups(): List<Group> = groups.filter { ME in it.memberIds }
@@ -41,6 +41,15 @@ object GroupRepository {
     fun isAdmin(group: Group): Boolean = group.adminId == ME
 
     fun plansFor(groupId: Int): List<GroupPlan> = plans.filter { it.groupId == groupId }
+
+    // "Gruba öner" ekranındaki arama: grup adında geçenler (Türkçe harf farkı önemsiz)
+    fun searchMyGroups(query: String): List<Group> {
+        val q = normalizeText(query.trim())
+        return myGroups().filter { q.isEmpty() || normalizeText(it.name).contains(q) }
+    }
+
+    fun isProposed(groupId: Int, eventId: Int): Boolean =
+        plans.any { it.groupId == groupId && it.eventId == eventId }
 
     // Yeni grup: kuran kişi (ME) üye ve yönetici olur. Yeni grubun id'sini döndürür.
     fun createGroup(name: String, friendIds: List<Int>): Int {
@@ -87,7 +96,20 @@ object GroupRepository {
     fun proposeEvent(groupId: Int, eventId: Int) {
         if (plans.any { it.groupId == groupId && it.eventId == eventId }) return
         val id = (plans.maxOfOrNull { it.id } ?: 0) + 1
-        plans.add(GroupPlan(id, groupId, eventId, setOf(ME)))
+        plans.add(GroupPlan(id, groupId, eventId, setOf(ME), proposedBy = ME))
+    }
+
+    // Öneriyi kim kaldırabilir: öneren kişi ya da grubun yöneticisi.
+    fun canDeletePlan(plan: GroupPlan): Boolean {
+        val group = getGroup(plan.groupId) ?: return false
+        return plan.proposedBy == ME || isAdmin(group)
+    }
+
+    // Öneriyi (ve verilen Varım / Yokum cevaplarını) siler.
+    fun deletePlan(planId: Int) {
+        val plan = plans.find { it.id == planId } ?: return
+        if (!canDeletePlan(plan)) return
+        plans.remove(plan)
     }
 
     // Kullanıcının cevabı: true = Varım, false = Yokum. Fikir istediği zaman değiştirilebilir.

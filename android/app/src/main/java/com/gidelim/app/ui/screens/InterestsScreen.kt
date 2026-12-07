@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -53,20 +54,19 @@ fun InterestsScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     painter = painterResource(R.drawable.ic_back),
-                    contentDescription = "Geri",
+                    contentDescription = stringResource(R.string.common_back),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
 
         Text(
-            text = "Neleri seversin?",
+            text = stringResource(R.string.interests_title),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "İlgi alanlarını seç, sana uygun etkinlikleri önerelim. " +
-                "İstediğin zaman Ayarlar'dan değiştirebilirsin.",
+            text = stringResource(R.string.interests_text),
             style = MaterialTheme.typography.bodyLarge
         )
 
@@ -96,7 +96,7 @@ fun InterestsScreen(
 
         if (selected.isEmpty()) {
             Text(
-                text = "Devam etmek için en az 1 ilgi alanı seç.",
+                text = stringResource(R.string.interests_hint),
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -105,7 +105,7 @@ fun InterestsScreen(
             enabled = selected.isNotEmpty(),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(if (isEditing) "Kaydet" else "Devam")
+            Text(if (isEditing) stringResource(R.string.common_save) else stringResource(R.string.common_continue))
         }
     }
 }

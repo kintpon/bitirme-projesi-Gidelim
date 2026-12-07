@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -43,6 +44,8 @@ import java.util.Locale
 fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val photoOpenError = stringResource(R.string.photo_open_error)
+    val photoSaveError = stringResource(R.string.photo_save_error)
 
     var name by rememberSaveable { mutableStateOf(ProfileRepository.name) }
     var username by rememberSaveable { mutableStateOf(ProfileRepository.username) }
@@ -70,7 +73,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             cropSource = decodePhoto(context, uri, CROP_SOURCE_SIZE)
-            photoError = if (cropSource == null) "Bu fotoğraf açılamadı. Başka bir fotoğraf dene." else null
+            photoError = if (cropSource == null) photoOpenError else null
         }
     }
 
@@ -101,9 +104,9 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.ic_back), contentDescription = "Geri", tint = colors.onSurface)
+                Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.common_back), tint = colors.onSurface)
             }
-            Text("Profili düzenle", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.profile_edit), style = MaterialTheme.typography.headlineSmall)
         }
 
         // Fotoğraf
@@ -121,14 +124,14 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 TextButton(onClick = {
                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }) {
-                    Text("Fotoğrafı değiştir", color = colors.tertiary)
+                    Text(stringResource(R.string.photo_change), color = colors.tertiary)
                 }
                 if (shownPhoto != null) {
                     TextButton(onClick = {
                         croppedPhoto = null
                         removePhoto = true
                     }) {
-                        Text("Kaldır", color = colors.onSurfaceVariant)
+                        Text(stringResource(R.string.common_remove), color = colors.onSurfaceVariant)
                     }
                 }
             }
@@ -143,7 +146,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
             // Gizlilik notu: sistem fotoğraf seçicisi kullanıldığı için galeriye erişilmiyor
             Text(
-                text = "Gidelim galerine erişmez. Sadece seçtiğin fotoğrafı alır.",
+                text = stringResource(R.string.photo_privacy),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -153,7 +156,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(ProfileRepository.NAME_MAX) },
-            label = { Text("Ad") },
+            label = { Text(stringResource(R.string.field_name_short)) },
             singleLine = true,
             isError = nameError != null,
             supportingText = { nameError?.let { Text(it) } },
@@ -164,7 +167,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             value = username,
             // Kullanıcı adı: küçük harf, boşluksuz
             onValueChange = { username = it.lowercase(Locale.ROOT).replace(" ", "").take(20) },
-            label = { Text("Kullanıcı adı") },
+            label = { Text(stringResource(R.string.field_username)) },
             prefix = { Text("@") },
             singleLine = true,
             isError = usernameError != null,
@@ -175,7 +178,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = bio,
             onValueChange = { bio = it.take(ProfileRepository.BIO_MAX) },
-            label = { Text("Hakkımda") },
+            label = { Text(stringResource(R.string.field_bio)) },
             minLines = 3,
             supportingText = { Text("${bio.length}/${ProfileRepository.BIO_MAX}") },
             modifier = Modifier.fillMaxWidth()
@@ -195,7 +198,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 // 2) Fotoğraf kaydedilemediyse ekranda kal ve söyle; yoksa bilgileri kaydedip çık
                 if (!photoSaved) {
-                    photoError = "Fotoğraf kaydedilemedi. Tekrar dene."
+                    photoError = photoSaveError
                 } else if (ProfileRepository.save(name, username, bio)) {
                     onBack()
                 }
@@ -203,7 +206,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             enabled = canSave,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Kaydet")
+            Text(stringResource(R.string.common_save))
         }
     }
 }

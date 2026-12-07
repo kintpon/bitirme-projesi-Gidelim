@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
@@ -74,11 +75,11 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_back), contentDescription = "Geri", tint = colors.onSurface)
+                    Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.common_back), tint = colors.onSurface)
                 }
-                Text("Arkadaşlar", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.friends_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 IconButton(onClick = { showInvite = true }) {
-                    Icon(painterResource(R.drawable.ic_qr_code), contentDescription = "Davet et", tint = colors.onSurface)
+                    Icon(painterResource(R.drawable.ic_qr_code), contentDescription = stringResource(R.string.friends_invite), tint = colors.onSurface)
                 }
             }
         }
@@ -87,12 +88,12 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("@kullanıcı adı ya da ad ara") },
+                placeholder = { Text(stringResource(R.string.friends_search_hint)) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Aramayı temizle")
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.common_clear_search))
                         }
                     }
                 },
@@ -105,7 +106,7 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         if (query.isNotBlank()) {
             // Arama sonuçları
             if (results.isEmpty()) {
-                item { MutedText("Bu isimde kimse bulunamadı.") }
+                item { MutedText(stringResource(R.string.friends_no_match)) }
             }
             items(results, key = { "r${it.id}" }) { user ->
                 UserRow(user) { StatusAction(user) }
@@ -113,34 +114,34 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         } else {
             // Gelen ve giden istekler
             if (incoming.isNotEmpty() || outgoing.isNotEmpty()) {
-                item { SectionTitle("İstekler") }
+                item { SectionTitle(stringResource(R.string.friends_requests)) }
                 items(incoming, key = { "in${it.id}" }) { user ->
-                    UserRow(user, subtitle = "Sana arkadaşlık isteği gönderdi") {
+                    UserRow(user, subtitle = stringResource(R.string.friends_request_received)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { FriendRepository.decline(user.id) }) {
-                                Text("Reddet", color = colors.onSurfaceVariant)
+                                Text(stringResource(R.string.friends_decline), color = colors.onSurfaceVariant)
                             }
-                            Button(onClick = { FriendRepository.accept(user.id) }) { Text("Kabul et") }
+                            Button(onClick = { FriendRepository.accept(user.id) }) { Text(stringResource(R.string.common_accept)) }
                         }
                     }
                 }
                 items(outgoing, key = { "out${it.id}" }) { user ->
-                    UserRow(user, subtitle = "İstek gönderildi") {
+                    UserRow(user, subtitle = stringResource(R.string.friends_request_sent)) {
                         TextButton(onClick = { FriendRepository.cancelRequest(user.id) }) {
-                            Text("İptal", color = colors.onSurfaceVariant)
+                            Text(stringResource(R.string.friends_cancel_short), color = colors.onSurfaceVariant)
                         }
                     }
                 }
             }
 
             // Arkadaşlar
-            item { SectionTitle("Arkadaşların (${friends.size})") }
+            item { SectionTitle(stringResource(R.string.friends_yours_n, friends.size)) }
             if (friends.isEmpty()) {
-                item { MutedText("Henüz arkadaşın yok. Kullanıcı adıyla ara ya da QR kodunla davet et.") }
+                item { MutedText(stringResource(R.string.friends_empty)) }
             }
             items(friends, key = { "f${it.id}" }) { user ->
                 UserRow(user) {
-                    TextButton(onClick = { removing = user }) { Text("Çıkar", color = colors.onSurfaceVariant) }
+                    TextButton(onClick = { removing = user }) { Text(stringResource(R.string.common_remove), color = colors.onSurfaceVariant) }
                 }
             }
         }
@@ -149,15 +150,15 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     removing?.let { user ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("${user.name} arkadaşlıktan çıkarılsın mı?") },
-            text = { Text("Ortak gruplarınızdan çıkarılmaz.") },
+            title = { Text(stringResource(R.string.friends_remove_q, user.name)) },
+            text = { Text(stringResource(R.string.friends_remove_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     FriendRepository.removeFriend(user.id)
                     removing = null
-                }) { Text("Çıkar", color = colors.error) }
+                }) { Text(stringResource(R.string.common_remove), color = colors.error) }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Vazgeç") } }
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
 
@@ -176,12 +177,12 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 private fun StatusAction(user: Friend) {
     val colors = MaterialTheme.colorScheme
     when (FriendRepository.status(user.id)) {
-        FriendStatus.NONE -> Button(onClick = { FriendRepository.sendRequest(user.id) }) { Text("İstek gönder") }
+        FriendStatus.NONE -> Button(onClick = { FriendRepository.sendRequest(user.id) }) { Text(stringResource(R.string.friends_send_request)) }
         FriendStatus.REQUEST_SENT -> TextButton(onClick = { FriendRepository.cancelRequest(user.id) }) {
-            Text("İsteği iptal et", color = colors.onSurfaceVariant)
+            Text(stringResource(R.string.friends_cancel_request), color = colors.onSurfaceVariant)
         }
-        FriendStatus.REQUEST_RECEIVED -> Button(onClick = { FriendRepository.accept(user.id) }) { Text("Kabul et") }
-        FriendStatus.FRIEND -> Text("Arkadaşsınız", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        FriendStatus.REQUEST_RECEIVED -> Button(onClick = { FriendRepository.accept(user.id) }) { Text(stringResource(R.string.common_accept)) }
+        FriendStatus.FRIEND -> Text(stringResource(R.string.friends_are_friends), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
     }
 }
 
@@ -236,9 +237,9 @@ private fun InviteSheetContent() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Arkadaşını davet et", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.invite_title), style = MaterialTheme.typography.titleLarge)
         Text(
-            text = "Arkadaşın bu kodu telefonunun kamerasıyla okutsun; Gidelim açılınca seni arkadaş olarak ekleyebilir.",
+            text = stringResource(R.string.invite_text),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -249,21 +250,21 @@ private fun InviteSheetContent() {
                 .padding(12.dp)
         ) {
             if (qr != null) {
-                Image(bitmap = qr, contentDescription = "Davet QR kodu", modifier = Modifier.size(220.dp))
+                Image(bitmap = qr, contentDescription = stringResource(R.string.invite_qr), modifier = Modifier.size(220.dp))
             }
         }
         Text("@$username", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Button(
             onClick = {
-                val text = "Gidelim'de beni arkadaş olarak ekle: @$username\n$link"
+                val text = context.getString(R.string.invite_share_text, username, link)
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, text)
                 }
-                context.startActivity(Intent.createChooser(send, "Davet et"))
+                context.startActivity(Intent.createChooser(send, context.getString(R.string.friends_invite)))
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Bağlantıyı paylaş") }
+        ) { Text(stringResource(R.string.invite_share)) }
     }
 }
 
@@ -275,34 +276,34 @@ fun InviteDialog(username: String, onClose: () -> Unit) {
     val canAccept: Boolean
     when {
         username == ProfileRepository.username -> {
-            message = "Bu senin kendi davet bağlantın."; canAccept = false
+            message = stringResource(R.string.invite_own); canAccept = false
         }
         user == null -> {
-            message = "Bu davet bağlantısındaki kullanıcı bulunamadı."; canAccept = false
+            message = stringResource(R.string.invite_not_found); canAccept = false
         }
         FriendRepository.status(user.id) == FriendStatus.FRIEND -> {
-            message = "${user.name} (@$username) zaten arkadaşın."; canAccept = false
+            message = stringResource(R.string.invite_already, user.name, username); canAccept = false
         }
         else -> {
-            message = "${user.name} (@$username) seni Gidelim'de arkadaş olarak eklemek istiyor."; canAccept = true
+            message = stringResource(R.string.invite_wants, user.name, username); canAccept = true
         }
     }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Arkadaşlık daveti") },
+        title = { Text(stringResource(R.string.invite_dialog_title)) },
         text = { Text(message) },
         confirmButton = {
             if (canAccept) {
                 Button(onClick = {
                     FriendRepository.acceptInvite(username)
                     onClose()
-                }) { Text("Kabul et") }
+                }) { Text(stringResource(R.string.common_accept)) }
             } else {
-                TextButton(onClick = onClose) { Text("Tamam") }
+                TextButton(onClick = onClose) { Text(stringResource(R.string.common_ok)) }
             }
         },
         dismissButton = {
-            if (canAccept) TextButton(onClick = onClose) { Text("Vazgeç") }
+            if (canAccept) TextButton(onClick = onClose) { Text(stringResource(R.string.common_cancel)) }
         }
     )
 }

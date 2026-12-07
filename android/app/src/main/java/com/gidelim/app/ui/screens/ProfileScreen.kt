@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,8 @@ fun ProfileScreen(
     val photoPath = ProfileRepository.photoPath
     val photo = remember(photoPath, ProfileRepository.photoVersion) { photoPath?.let { loadProfilePhoto(it) } }
     var showPhoto by remember { mutableStateOf(false) } // fotoğrafa dokununca tam ekran
+    var editingReviewOf by remember { mutableStateOf<Int?>(null) } // düzenlenen yorumun etkinliği
+    var deletingReviewOf by remember { mutableStateOf<Int?>(null) } // silinmek istenen yorumun etkinliği
 
     Column(
         modifier = modifier
@@ -69,9 +72,9 @@ fun ProfileScreen(
     ) {
         // Üst satır: başlık + ayarlar
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Profil", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.nav_profile), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             IconButton(onClick = onOpenSettings) {
-                Icon(painterResource(R.drawable.ic_settings), contentDescription = "Ayarlar", tint = colors.onSurface)
+                Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings_title), tint = colors.onSurface)
             }
         }
 
@@ -104,7 +107,7 @@ fun ProfileScreen(
         }
 
         OutlinedButton(onClick = onEditProfile, modifier = Modifier.fillMaxWidth()) {
-            Text("Profili düzenle", color = colors.onSurface)
+            Text(stringResource(R.string.profile_edit), color = colors.onSurface)
         }
 
         // Sayılar
@@ -114,13 +117,13 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(modifier = Modifier.padding(vertical = 14.dp)) {
-                StatItem(goingEvents.size, "Gidecek", Modifier.weight(1f))
-                StatItem(EventRepository.attendedCount(), "Katıldı", Modifier.weight(1f))
-                StatItem(myReviews.size, "Yorum", Modifier.weight(1f))
+                StatItem(goingEvents.size, stringResource(R.string.profile_stat_going), Modifier.weight(1f))
+                StatItem(EventRepository.attendedCount(), stringResource(R.string.profile_stat_attended), Modifier.weight(1f))
+                StatItem(myReviews.size, stringResource(R.string.profile_stat_reviews), Modifier.weight(1f))
                 // Arkadaş sayısı: basınca Arkadaşlar ekranı
                 StatItem(
                     FriendRepository.friends().size,
-                    "Arkadaş",
+                    stringResource(R.string.profile_stat_friends),
                     Modifier
                         .weight(1f)
                         .clickable(onClick = onOpenFriends)
@@ -131,36 +134,55 @@ fun ProfileScreen(
         // Sekmeler
         Column {
             Row {
-                ProfileTab("Gideceklerim", selectedTab == 0, Modifier.weight(1f)) { selectedTab = 0 }
-                ProfileTab("Katıldıklarım", selectedTab == 1, Modifier.weight(1f)) { selectedTab = 1 }
-                ProfileTab("Yorumlarım", selectedTab == 2, Modifier.weight(1f)) { selectedTab = 2 }
+                ProfileTab(stringResource(R.string.profile_tab_going), selectedTab == 0, Modifier.weight(1f)) { selectedTab = 0 }
+                ProfileTab(stringResource(R.string.profile_tab_attended), selectedTab == 1, Modifier.weight(1f)) { selectedTab = 1 }
+                ProfileTab(stringResource(R.string.profile_tab_reviews), selectedTab == 2, Modifier.weight(1f)) { selectedTab = 2 }
             }
             HorizontalDivider(color = colors.outline)
         }
 
         when (selectedTab) {
             0 -> if (goingEvents.isEmpty()) {
-                EmptyTabText("Henüz bir etkinliğe \"Gidiyorum\" demedin.")
+                EmptyTabText(stringResource(R.string.profile_empty_going))
             } else {
                 goingEvents.forEach { event ->
                     EventCard(event = event, onClick = { onEventClick(event.id) })
                 }
             }
             1 -> if (attendedEvents.isEmpty()) {
-                EmptyTabText("Katıldığın etkinlikler burada görünür. Gittiğin bir etkinliğin tarihi geçince \"Katıldın mı?\" diye soracağız.")
+                EmptyTabText(stringResource(R.string.profile_empty_attended))
             } else {
                 attendedEvents.forEach { event ->
                     EventCard(event = event, onClick = { onEventClick(event.id) })
                 }
             }
             else -> if (myReviews.isEmpty()) {
-                EmptyTabText("Henüz yorum yazmadın. Katıldığın etkinliklere yorum yazınca burada görünür.")
+                EmptyTabText(stringResource(R.string.profile_empty_reviews))
             } else {
                 myReviews.forEach { review ->
-                    MyReviewItem(review = review, onClick = { onEventClick(review.eventId) })
+                    MyReviewItem(
+                        review = review,
+                        onClick = { onEventClick(review.eventId) },
+                        onEdit = { editingReviewOf = review.eventId },
+                        onDelete = { deletingReviewOf = review.eventId }
+                    )
                 }
             }
         }
+    }
+
+    // Yorum düzenleme paneli
+    editingReviewOf?.let { id ->
+        val event = EventRepository.getEvent(id)
+        val review = EventRepository.getMyReview(id)
+        if (event != null && review != null) {
+            ReviewSheet(event = event, onDismiss = { editingReviewOf = null }, existing = review)
+        }
+    }
+
+    // Yorum silme onayı
+    deletingReviewOf?.let { id ->
+        DeleteReviewDialog(eventId = id, onClose = { deletingReviewOf = null })
     }
 
     // Profil fotoğrafı tam ekran
@@ -215,11 +237,12 @@ private fun EmptyTabText(text: String) {
     )
 }
 
-// "Yorumlarım" sekmesindeki tek yorum: etkinlik adı, yıldızlar, tarih, metin. Basınca etkinliğe gider.
+// "Yorumlarım" sekmesindeki tek yorum: etkinlik adı, yıldızlar, tarih, metin, "Düzenle".
+// Karta basınca etkinliğe gider.
 @Composable
-private fun MyReviewItem(review: Review, onClick: () -> Unit) {
+private fun MyReviewItem(review: Review, onClick: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val title = EventRepository.getEvent(review.eventId)?.title ?: "Etkinlik"
+    val title = EventRepository.getEvent(review.eventId)?.title ?: stringResource(R.string.profile_event_fallback)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = colors.surface,
@@ -242,6 +265,24 @@ private fun MyReviewItem(review: Review, onClick: () -> Unit) {
             }
             if (review.text.isNotBlank()) {
                 Text(review.text, style = MaterialTheme.typography.bodyMedium)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text(
+                    text = stringResource(R.string.common_edit),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.tertiary,
+                    modifier = Modifier
+                        .clickable(onClick = onEdit)
+                        .padding(vertical = 4.dp)
+                )
+                Text(
+                    text = stringResource(R.string.common_delete),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier
+                        .clickable(onClick = onDelete)
+                        .padding(vertical = 4.dp)
+                )
             }
         }
     }

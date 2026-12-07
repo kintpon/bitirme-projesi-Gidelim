@@ -1,5 +1,7 @@
 package com.gidelim.app.ui.screens
 
+import com.gidelim.app.R
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -65,9 +67,9 @@ fun PhotoCropDialog(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Un
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Fotoğrafı ayarla", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(stringResource(R.string.crop_title), style = MaterialTheme.typography.titleLarge, color = Color.White)
             Text(
-                text = "İki parmakla yakınlaştır, sürükleyerek konumla.",
+                text = stringResource(R.string.crop_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.7f)
             )
@@ -112,13 +114,13 @@ fun PhotoCropDialog(source: Bitmap, onCancel: () -> Unit, onDone: (Bitmap) -> Un
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                TextButton(onClick = onCancel) { Text("İptal", color = Color.White) }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.friends_cancel_short), color = Color.White) }
                 Button(onClick = {
                     val r = CropMath.cropRect(w, h, viewSize, zoom, offset.x, offset.y)
                     val cropped = Bitmap.createBitmap(source, r.left, r.top, r.size, r.size)
                     onDone(Bitmap.createScaledBitmap(cropped, PHOTO_SIZE, PHOTO_SIZE, true))
                 }) {
-                    Text("Kullan")
+                    Text(stringResource(R.string.crop_use))
                 }
             }
         }

@@ -98,4 +98,47 @@ class GroupRepositoryTest {
         assertFalse(ME in GroupRepository.getGroup(2)!!.memberIds)
         assertFalse(GroupRepository.myGroups().any { it.id == 2 })
     }
+
+    @Test
+    fun gruba_oner_aramasi_veZatenOnerildi() {
+        val id = GroupRepository.createGroup("Çarşamba Sinema Ekibi", listOf(1))
+        // Türkçe harf farkı önemsiz, büyük/küçük harf önemsiz
+        assertTrue(GroupRepository.searchMyGroups("carsamba").any { it.id == id })
+        assertTrue(GroupRepository.searchMyGroups("SİNEMA").any { it.id == id })
+        assertFalse(GroupRepository.searchMyGroups("olmayan grup").any { it.id == id })
+        // Boş arama: kullanıcının tüm grupları
+        assertEquals(GroupRepository.myGroups().size, GroupRepository.searchMyGroups("  ").size)
+        assertFalse(GroupRepository.isProposed(id, 9))
+        GroupRepository.proposeEvent(id, 9)
+        assertTrue(GroupRepository.isProposed(id, 9))
+    }
+
+    // ---- Öneriyi kaldırma: öneren ya da yönetici ----
+
+    @Test
+    fun yonetici_herOneriyiKaldirabilir() {
+        val id = GroupRepository.createGroup("Kaldırma", listOf(1, 2))
+        GroupRepository.proposeEvent(id, 3)
+        val plan = GroupRepository.plansFor(id).first { it.eventId == 3 }
+        val other = plan.copy(proposedBy = 1)
+        assertTrue(GroupRepository.canDeletePlan(other)) // başkasının önerisi ama yöneticiyim
+        GroupRepository.deletePlan(plan.id)
+        assertFalse(GroupRepository.isProposed(id, 3))
+    }
+
+    @Test
+    fun uye_kendiOnerisiniKaldirabilir_baskasininkiniKaldiramaz() {
+        // Grup 2: yöneticisi Can D. (4), ben üyeyim; plan 3'ü Ece (5) önerdi
+        val othersPlan = GroupRepository.plansFor(2).first { it.proposedBy != ME }
+        assertFalse(GroupRepository.canDeletePlan(othersPlan))
+        GroupRepository.deletePlan(othersPlan.id)
+        assertTrue(GroupRepository.plansFor(2).any { it.id == othersPlan.id }) // silinmedi
+
+        GroupRepository.proposeEvent(2, 12)
+        val mine = GroupRepository.plansFor(2).first { it.eventId == 12 }
+        assertEquals(ME, mine.proposedBy)
+        assertTrue(GroupRepository.canDeletePlan(mine))
+        GroupRepository.deletePlan(mine.id)
+        assertFalse(GroupRepository.isProposed(2, 12))
+    }
 }

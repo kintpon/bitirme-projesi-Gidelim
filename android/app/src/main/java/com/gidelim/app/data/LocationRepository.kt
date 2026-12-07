@@ -3,6 +3,7 @@ package com.gidelim.app.data
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -14,11 +15,50 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import kotlin.math.asin
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 // Kullanıcının konumu ve etkinliklere olan mesafe.
-// Android'in kendi konum servisi (LocationManager) kullanılıyor; ek kütüphane yok.
+// İki kaynak var: telefonun konumu (Android'in LocationManager'ı, ek kütüphane yok)
+// ya da kullanıcının elle seçtiği ilçe. İlçe seçiliyse o kullanılır.
 object LocationRepository {
+
+    private var prefs: SharedPreferences? = null
+
+    // Elle seçilen ilçe; null ise telefonun konumu kullanılır.
+    var district by mutableStateOf<District?>(null)
+        private set
+
+    // Mesafe hesaplanabiliyor mu (telefon konumu ya da ilçe var mı)
+    val hasLocation: Boolean get() = district != null || userLocation != null
+
+    // Uygulama açılırken bir kez (MainActivity): kayıtlı ilçeyi yükler.
+    fun init(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences("gidelim", Context.MODE_PRIVATE)
+        prefs = p
+        val saved = p.getString("district", null)
+        district = DISTRICTS.find { it.name == saved }
+    }
+
+    fun chooseDistrict(newDistrict: District) {
+        district = newDistrict
+        prefs?.edit()?.putString("district", newDistrict.name)?.apply()
+    }
+
+    fun clearDistrict() {
+        district = null
+        prefs?.edit()?.remove("district")?.apply()
+    }
+
+    // "Konumumu kullan" seçilip izin verildi: ilçe seçimini bırak, telefonun konumunu al.
+    fun useDeviceLocation(context: Context) {
+        clearDistrict()
+        refresh(context)
+    }
 
     // Bilinen son konum; izin yoksa ya da henüz bulunamadıysa null.
     // mutableStateOf: konum gelince mesafeler ekranda kendiliğinden görünür.
@@ -68,16 +108,30 @@ object LocationRepository {
         }
     }
 
+    // "Yakınımdakiler" aramasında sunucuya gönderilen nokta: ilçe seçiliyse ilçe merkezi,
+    // değilse telefonun konumu; ikisi de yoksa null. Sunucu bunu sadece o aramada kullanır, kaydetmez.
+    fun origin(): Pair<Double, Double>? =
+        district?.let { it.lat to it.lng } ?: userLocation?.let { it.latitude to it.longitude }
+
     // Kullanıcıdan bir noktaya kuş uçuşu mesafe (km). Konum bilinmiyorsa null.
+    // İlçe seçiliyse ilçe merkezinden, değilse telefonun konumundan ölçülür.
     fun distanceKm(lat: Double, lng: Double): Double? {
+        district?.let { return haversineKm(it.lat, it.lng, lat, lng) }
         val user = userLocation ?: return null
-        val result = FloatArray(1)
-        Location.distanceBetween(user.latitude, user.longitude, lat, lng, result)
-        return result[0] / 1000.0
+        return haversineKm(user.latitude, user.longitude, lat, lng)
+    }
+
+    // İki nokta arası kuş uçuşu mesafe (km), dünyayı küre sayarak.
+    fun haversineKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLng / 2) * sin(dLng / 2)
+        return 2 * 6371.0 * asin(sqrt(a))
     }
 
     // 0,85 → "850 m", 2,34 → "2,3 km"
     fun distanceText(km: Double): String =
         if (km < 1) "${(km * 1000).roundToInt()} m"
-        else String.format(Locale.forLanguageTag("tr"), "%.1f km", km)
+        else String.format(if (SettingsRepository.uiEnglish) Locale.ENGLISH else Locale.forLanguageTag("tr"), "%.1f km", km)
 }

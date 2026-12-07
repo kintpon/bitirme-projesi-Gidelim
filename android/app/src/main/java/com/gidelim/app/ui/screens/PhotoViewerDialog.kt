@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +39,7 @@ fun PhotoViewerDialog(photo: ImageBitmap, onClose: () -> Unit) {
         ) {
             Image(
                 bitmap = photo,
-                contentDescription = "Profil fotoğrafı",
+                contentDescription = stringResource(R.string.photo_profile),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -50,7 +51,7 @@ fun PhotoViewerDialog(photo: ImageBitmap, onClose: () -> Unit) {
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
             ) {
-                Icon(painterResource(R.drawable.ic_close), contentDescription = "Kapat", tint = Color.White)
+                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.common_close), tint = Color.White)
             }
         }
     }

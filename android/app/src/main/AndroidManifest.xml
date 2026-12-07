@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Sunucuya (Supabase) bağlanmak için -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Konum: etkinliklere uzaklığı göstermek için -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -14,6 +17,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:localeConfig="@xml/locales_config"
         android:theme="@style/Theme.Gidelim">
         <activity
             android:name=".MainActivity"
@@ -39,6 +43,16 @@
                     android:host="davet" />
             </intent-filter>
         </activity>
+
+        <!-- Uygulama içi dil seçimi: Android 12 ve altında seçilen dili appcompat kendisi saklasın -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
     </application>
 
 </manifest>
