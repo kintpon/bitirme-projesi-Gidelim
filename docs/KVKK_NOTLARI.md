@@ -1,0 +1,28 @@
+# KVKK Aydınlatma Metni – Backend ve Ekip Boşlukları
+
+Kübra'nın hazırladığı aydınlatma metnindeki (`claude/kvkk-aydinlatma-metni.md`, `kübra` branch'inde) köşeli parantezli boşluklar için **Tuğra'nın (backend) doldurması gereken kısımlar aşağıda hazırdır.** Ekip ve Yankı kısımları netleşince metne tek seferde işlenebilir.
+
+---
+
+## Tuğra'nın doldurduğu alanlar (hazır)
+
+| Konu | Karar / Metne yazılacak bilgi |
+|---|---|
+| **Altyapı / Hizmet sağlayıcı** | **Supabase Inc.** (veritabanı, kimlik doğrulama ve dosya depolama). Push bildirimleri ve Google ile giriş için **Google LLC** (Firebase Cloud Messaging & Google Sign-In). |
+| **Sunucunun bulunduğu ülke** | **Almanya – Frankfurt (AWS eu-central-1 / Avrupa Birliği)**. |
+| **Yurt dışına aktarım cümlesi** | Sunucu Türkiye dışında (Almanya/AB) olduğu için **yurt dışına aktarım cümlesi metinde KALIR**. |
+| **Kimlik doğrulama / oturum** | JWT tabanlı oturum anahtarı (access token **1 saat**, refresh token ile güvenli yenileme). Parolalar açık metin tutulmaz, bcrypt ile özetlenerek saklanır. |
+| **Hesap silinince saklama süresi** | Kullanıcı "Hesabımı Sil" dediğinde kimlik kaydı, profil, fotoğraf, Gidiyorum, Katıldın mı?, yorumlar, arkadaşlıklar, grup üyelikleri, etkileşim kayıtları ve bildirimler **derhal (anında)** silinir (`ON DELETE CASCADE` + Storage silme). Supabase ücretsiz planda otomatik yedek tutulmadığından yedek kopyası kalmaz; ücretli plana geçilmesi hâlinde otomatik veritabanı yedeklerinden **en geç 7 gün** içinde kalıcı olarak silinir. |
+| **Konum verisi** | Kullanıcının anlık konumu **veritabanına kaydedilmez**; yalnızca yakındaki etkinlikleri filtrelemek için sorgu anında kullanılır ve saklanmaz. |
+| **Etkileşim verileri** | Etkinlik görüntüleme, tıklama ve Gidiyorum kayıtları yalnızca kişiselleştirilmiş etkinlik önerisi üretmek amacıyla saklanır; hesap silindiğinde tamamı silinir. |
+
+---
+
+## Hâlâ bekleyen boşluklar
+
+| Konu | Kimde | Durum |
+|---|---|---|
+| **Veri sorumlusu** (ekip üyelerinin tam adları ve iletişim e-postası) | Ekip | Bekliyor (örn. `gidelim.destek@...`) |
+| **Harici LLM hizmeti** (kullanılacaksa sağlayıcı adı ve ülkesi, örn. Google Gemini / OpenAI – ABD) | Yankı | Bekliyor |
+| **Web adresi** (davet bağlantıları ve gerekirse gizlilik sayfası) | Ekip | Öneri: GitHub Pages (`https://<org>.github.io/gidelim/...`) |
+| **Hukuki kontrol** (metnin son hâlini danışman hocaya göstermek) | Ekip | Boşluklar dolunca |
