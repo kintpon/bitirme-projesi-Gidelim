@@ -9,7 +9,17 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -48,4 +58,35 @@ fun ErrorView(onRetry: () -> Unit, modifier: Modifier = Modifier) {
             Text(stringResource(R.string.error_retry))
         }
     }
+}
+
+// Sunucuya giden bir işlem (istek gönder, gruba ekle, oy ver...): sürerken busy = true,
+// olmazsa kısa bir "yapılamadı" mesajı (Toast). Aynı anda ikinci işlem başlatılmaz (çift tıklama).
+class ServerAction(private val scope: CoroutineScope, private val context: Context) {
+    var busy by mutableStateOf(false)
+        private set
+
+    fun run(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
+        if (busy) return
+        scope.launch {
+            busy = true
+            try {
+                block()
+                onSuccess()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, R.string.error_action, Toast.LENGTH_SHORT).show()
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberServerAction(): ServerAction {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    return remember(scope, context) { ServerAction(scope, context) }
 }

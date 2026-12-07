@@ -313,5 +313,11 @@
     <string name="error_title">Bağlantı yok</string>
     <string name="error_text">İnternet bağlantını kontrol edip tekrar dene.</string>
     <string name="error_retry">Tekrar dene</string>
+    <string name="interests_sub_title">%1$s türleri</string>
+    <string name="interests_sub_hint">Tür seçmek isteğe bağlı. Seçtiğin türler önerilerde öne çıkar; kategorinin diğer etkinlikleri de gelmeye devam eder.</string>
+    <string name="error_action">İşlem yapılamadı. Bağlantını kontrol edip tekrar dene.</string>
+    <string name="groups_leave_admin_q">\"%1$s\" grubundan ayrılmak istediğine emin misin? Yöneticilik gruptaki en eski üyeye geçer; grupta başka kimse yoksa grup silinir.</string>
+    <string name="invite_checking">Davet kontrol ediliyor…</string>
+    <string name="invite_no_code">Davet kodun henüz yüklenmedi. İnternet bağlantını kontrol et.</string>
     <string name="assistant_typing">Asistan yazıyor…</string>
 </resources>

@@ -31,7 +31,7 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Arkadaş daveti: gidelim://davet/kullaniciadi (QR kodu ya da paylaşılan bağlantı) -->
+            <!-- Arkadaş daveti: gidelim://davet/<kod> (davet web sayfası açar; QR kodu ya da paylaşılan bağlantı) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 

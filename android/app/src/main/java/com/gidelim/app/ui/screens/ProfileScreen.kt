@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,9 @@ fun ProfileScreen(
     val photoPath = ProfileRepository.photoPath
     val photo = remember(photoPath, ProfileRepository.photoVersion) { photoPath?.let { loadProfilePhoto(it) } }
     var showPhoto by remember { mutableStateOf(false) } // fotoğrafa dokununca tam ekran
+
+    // Arkadaş sayısı sunucudan (internet yoksa eldeki sayı kalır)
+    LaunchedEffect(Unit) { FriendRepository.refreshQuietly() }
     var editingReviewOf by remember { mutableStateOf<Int?>(null) } // düzenlenen yorumun etkinliği
     var deletingReviewOf by remember { mutableStateOf<Int?>(null) } // silinmek istenen yorumun etkinliği
 
@@ -82,6 +86,7 @@ fun ProfileScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProfileAvatar(
                 photo = photo,
+                url = ProfileRepository.photoUrl,
                 name = ProfileRepository.name,
                 size = 84.dp,
                 textStyle = MaterialTheme.typography.headlineSmall,

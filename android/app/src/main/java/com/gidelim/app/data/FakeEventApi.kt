@@ -18,6 +18,9 @@ class FakeEventApi : EventApi {
                     (params.dateTo == null || !d.isAfter(params.dateTo))
             }
             .filter { !params.freeOnly || it.price == 0 }
+            .filter { (params.minPrice == null || it.price >= params.minPrice) && (params.maxPrice == null || it.price <= params.maxPrice) }
+            .filter { !params.studentOnly || it.studentDiscount }
+            .filter { !params.accessibleOnly || it.accessible }
             .filter { e ->
                 if (params.lat == null || params.lng == null || params.radiusKm == null) true
                 else LocationRepository.haversineKm(params.lat, params.lng, e.lat, e.lng) <= params.radiusKm

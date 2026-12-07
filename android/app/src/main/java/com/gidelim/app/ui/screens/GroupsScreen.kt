@@ -61,6 +61,7 @@ import com.gidelim.app.data.FriendRepository
 import com.gidelim.app.data.ME
 import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.CircularProgressIndicator
 
 // ---------------- Gruplar listesi (alt menüdeki sekme) ----------------
 
@@ -71,6 +72,21 @@ fun GroupsScreen(
     onOpenFriends: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Gruplar ve arkadaşlar sunucudan (ilk açılışta bekleme; sonra eldeki liste görünürken yenilenir)
+    var retry by remember { mutableStateOf(0) }
+    var loadFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(retry) {
+        try {
+            GroupRepository.refresh()
+            loadFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            loadFailed = true
+        }
+        FriendRepository.refreshQuietly()
+    }
+
     val requestCount = FriendRepository.incomingRequests().size
     val friendCount = FriendRepository.friends().size
     val groups = GroupRepository.myGroups()
@@ -129,7 +145,9 @@ fun GroupsScreen(
                 }
             }
         }
-        if (groups.isEmpty()) {
+        if (!GroupRepository.loaded) {
+            item { if (loadFailed) ErrorView(onRetry = { retry++ }) else LoadingView() }
+        } else if (groups.isEmpty()) {
             item {
                 Text(
                     text = stringResource(R.string.groups_empty),
@@ -180,7 +198,9 @@ fun CreateGroupScreen(
     modifier: Modifier = Modifier
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    var selected by remember { mutableStateOf(setOf<Int>()) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    val action = rememberServerAction()
+    LaunchedEffect(Unit) { FriendRepository.refreshQuietly() } // arkadaş listesi güncel olsun
 
     Column(
         modifier = modifier
@@ -227,11 +247,17 @@ fun CreateGroupScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
         Button(
-            onClick = { onCreated(GroupRepository.createGroup(name, selected.sorted())) },
-            enabled = name.isNotBlank() && selected.isNotEmpty(),
+            onClick = {
+                var newId = 0
+                action.run(onSuccess = { onCreated(newId) }) {
+                    newId = GroupRepository.createGroup(name, selected.toList())
+                }
+            },
+            enabled = name.isNotBlank() && selected.isNotEmpty() && !action.busy,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(stringResource(R.string.groups_create))
+            if (action.busy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Text(stringResource(R.string.groups_create))
         }
         if (name.isBlank() || selected.isEmpty()) {
             Text(
@@ -254,6 +280,9 @@ fun GroupDetailScreen(
     onEventClick: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Açılınca grubu sunucudan yenile (yeni oylar / öneriler görünsün)
+    LaunchedEffect(groupId) { GroupRepository.refreshQuietly() }
+
     val group = GroupRepository.getGroup(groupId)
     if (group == null || ME !in group.memberIds) {
         Column(modifier = modifier.padding(16.dp)) {
@@ -292,7 +321,7 @@ fun GroupDetailScreen(
 
     val colors = MaterialTheme.colorScheme
     val plans = GroupRepository.plansFor(groupId)
-    val members = group.memberIds.sortedBy { if (it == ME) -1 else it }
+    val members = group.memberIds.sortedBy { if (it == ME) 0 else 1 } // önce "Sen", sonra katılma sırası
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -344,7 +373,6 @@ fun GroupDetailScreen(
             PlanCard(
                 plan = plan,
                 memberCount = group.memberIds.size,
-                canDelete = GroupRepository.canDeletePlan(plan),
                 onEventClick = onEventClick
             )
         }
@@ -352,7 +380,8 @@ fun GroupDetailScreen(
 }
 
 // ---------------- Grup bilgisi: üyeler + yönetim ----------------
-// Yönetici: kişi ekler, çıkarır, grubu siler. Diğer üyeler: sadece gruptan ayrılır.
+// Yönetici: kişi ekler, çıkarır, grubu siler. Herkes gruptan ayrılabilir
+// (yönetici ayrılırsa yönetim en eski üyeye geçer).
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -366,8 +395,10 @@ private fun GroupInfoScreen(
     val isAdmin = GroupRepository.isAdmin(group)
     val colors = MaterialTheme.colorScheme
     var showAddMembers by remember { mutableStateOf(false) }
-    var memberToRemove by remember { mutableStateOf<Int?>(null) }
-    var confirmDeleteOrLeave by remember { mutableStateOf(false) }
+    var memberToRemove by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val action = rememberServerAction()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -403,7 +434,7 @@ private fun GroupInfoScreen(
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     // Yönetici en üstte
-                    group.memberIds.sortedBy { if (it == group.adminId) -1 else it }.forEach { id ->
+                    group.memberIds.sortedBy { if (it == group.adminId) 0 else 1 }.forEach { id ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -431,11 +462,15 @@ private fun GroupInfoScreen(
             }
         }
         item {
-            TextButton(
-                onClick = { confirmDeleteOrLeave = true },
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                Text(if (isAdmin) stringResource(R.string.groups_delete) else stringResource(R.string.groups_leave), color = colors.error)
+            Column(modifier = Modifier.padding(top = 8.dp)) {
+                TextButton(onClick = { confirmLeave = true }) {
+                    Text(stringResource(R.string.groups_leave), color = colors.error)
+                }
+                if (isAdmin) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text(stringResource(R.string.groups_delete), color = colors.error)
+                    }
+                }
             }
         }
     }
@@ -447,32 +482,42 @@ private fun GroupInfoScreen(
             title = { Text(stringResource(R.string.groups_remove_member)) },
             text = { Text(stringResource(R.string.groups_remove_member_q, GroupRepository.nameOf(id))) },
             confirmButton = {
-                TextButton(onClick = {
-                    GroupRepository.removeMember(groupId, id)
-                    memberToRemove = null
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { memberToRemove = null }) { GroupRepository.removeMember(groupId, id) }
                 }) { Text(stringResource(R.string.common_remove), color = colors.error) }
             },
             dismissButton = { TextButton(onClick = { memberToRemove = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
-    if (confirmDeleteOrLeave) {
+    if (confirmDelete) {
         AlertDialog(
-            onDismissRequest = { confirmDeleteOrLeave = false },
-            title = { Text(if (isAdmin) stringResource(R.string.groups_delete) else stringResource(R.string.groups_leave)) },
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.groups_delete)) },
+            text = { Text(stringResource(R.string.groups_delete_q, group.name)) },
+            confirmButton = {
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { confirmDelete = false; onLeftGroup() }) { GroupRepository.deleteGroup(groupId) }
+                }) { Text(stringResource(R.string.common_delete), color = colors.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text(stringResource(R.string.groups_leave)) },
             text = {
                 Text(
-                    if (isAdmin) stringResource(R.string.groups_delete_q, group.name)
+                    if (isAdmin) stringResource(R.string.groups_leave_admin_q, group.name)
                     else stringResource(R.string.groups_leave_q, group.name)
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (isAdmin) GroupRepository.deleteGroup(groupId) else GroupRepository.leaveGroup(groupId)
-                    confirmDeleteOrLeave = false
-                    onLeftGroup()
-                }) { Text(if (isAdmin) stringResource(R.string.common_delete) else stringResource(R.string.groups_leave_short), color = colors.error) }
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { confirmLeave = false; onLeftGroup() }) { GroupRepository.leaveGroup(groupId) }
+                }) { Text(stringResource(R.string.groups_leave_short), color = colors.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteOrLeave = false }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
 
@@ -480,7 +525,7 @@ private fun GroupInfoScreen(
     if (showAddMembers) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val candidates = GroupRepository.friends.filter { it.id !in group.memberIds }
-        var picked by remember { mutableStateOf(setOf<Int>()) }
+        var picked by remember { mutableStateOf(setOf<String>()) }
         ModalBottomSheet(onDismissRequest = { showAddMembers = false }, sheetState = sheetState) {
             Column(
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
@@ -515,10 +560,9 @@ private fun GroupInfoScreen(
                 if (candidates.isNotEmpty()) {
                     Button(
                         onClick = {
-                            GroupRepository.addMembers(groupId, picked.sorted())
-                            showAddMembers = false
+                            action.run(onSuccess = { showAddMembers = false }) { GroupRepository.addMembers(groupId, picked.toList()) }
                         },
-                        enabled = picked.isNotEmpty(),
+                        enabled = picked.isNotEmpty() && !action.busy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
@@ -530,11 +574,12 @@ private fun GroupInfoScreen(
 }
 
 // Tek plan: etkinlik bilgisi, kimin önerdiği, kimlerin geldiği, Varım / Yokum butonları.
-// canDelete: öneren kişi ya da yönetici ise "Öneriyi kaldır" görünür.
+// Öneren kişi ya da yönetici "Öneriyi kaldır" görür.
 @Composable
-private fun PlanCard(plan: GroupPlan, memberCount: Int, canDelete: Boolean, onEventClick: (Int) -> Unit) {
+private fun PlanCard(plan: GroupPlan, memberCount: Int, onEventClick: (Int) -> Unit) {
     val event = EventRepository.getEvent(plan.eventId) ?: return
     val colors = MaterialTheme.colorScheme
+    val action = rememberServerAction()
     var confirmDelete by remember { mutableStateOf(false) }
     val myAnswer: Boolean? = when (ME) {
         in plan.going -> true
@@ -567,7 +612,7 @@ private fun PlanCard(plan: GroupPlan, memberCount: Int, canDelete: Boolean, onEv
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (plan.going.isNotEmpty()) {
-                    AvatarRow(ids = plan.going.sortedBy { if (it == ME) -1 else it })
+                    AvatarRow(ids = plan.going.sortedBy { if (it == ME) 0 else 1 })
                 }
                 // "3 kişi varım · 1 kişi yokum · 1 kişi cevap vermedi"
                 val summary = buildList {
@@ -587,17 +632,17 @@ private fun PlanCard(plan: GroupPlan, memberCount: Int, canDelete: Boolean, onEv
                 VoteButton(
                     text = stringResource(R.string.vote_yes),
                     selected = myAnswer == true,
-                    onClick = { GroupRepository.setMyVote(plan.id, going = true) },
+                    onClick = { if (myAnswer != true) action.run { GroupRepository.setMyVote(plan.id, going = true) } },
                     modifier = Modifier.weight(1f)
                 )
                 VoteButton(
                     text = stringResource(R.string.vote_no),
                     selected = myAnswer == false,
-                    onClick = { GroupRepository.setMyVote(plan.id, going = false) },
+                    onClick = { if (myAnswer != false) action.run { GroupRepository.setMyVote(plan.id, going = false) } },
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (canDelete) {
+            if (GroupRepository.canDeletePlan(plan)) {
                 TextButton(
                     onClick = { confirmDelete = true },
                     modifier = Modifier.align(Alignment.End)
@@ -612,9 +657,8 @@ private fun PlanCard(plan: GroupPlan, memberCount: Int, canDelete: Boolean, onEv
             title = { Text(stringResource(R.string.plan_remove_q)) },
             text = { Text(stringResource(R.string.plan_remove_text, event.title)) },
             confirmButton = {
-                TextButton(onClick = {
-                    GroupRepository.deletePlan(plan.id)
-                    confirmDelete = false
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { confirmDelete = false }) { GroupRepository.deletePlan(plan.id) }
                 }) { Text(stringResource(R.string.common_remove), color = colors.error) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } }
@@ -653,7 +697,7 @@ private fun AdminBadge() {
 
 // Baş harfli yuvarlak avatar
 @Composable
-private fun Avatar(id: Int) {
+private fun Avatar(id: String) {
     val colors = MaterialTheme.colorScheme
     val isMe = id == ME
     Box(
@@ -673,7 +717,7 @@ private fun Avatar(id: Int) {
 
 // Üst üste binen avatarlar
 @Composable
-private fun AvatarRow(ids: List<Int>) {
+private fun AvatarRow(ids: List<String>) {
     Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
         ids.forEach { Avatar(it) }
     }

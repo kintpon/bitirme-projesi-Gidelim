@@ -45,6 +45,23 @@ class ServerFlowTest {
     }
 
     @Test
+    fun fiyatOgrenciErisim_sunucuyaGider() {
+        val api = RecordingApi()
+        withApi(api) {
+            searchSync(minPrice = 100, maxPrice = 400, studentDiscount = true, accessible = true)
+            val p = api.lastParams!!
+            assertEquals(100, p.minPrice)
+            assertEquals(400, p.maxPrice)
+            assertEquals(true, p.studentOnly)
+            assertEquals(true, p.accessibleOnly)
+            searchSync() // filtre yokken hiçbiri gönderilmez
+            assertEquals(null, api.lastParams!!.minPrice)
+            assertEquals(null, api.lastParams!!.maxPrice)
+            assertEquals(false, api.lastParams!!.studentOnly)
+        }
+    }
+
+    @Test
     fun tarihFiltresi_sunucuyaAralikOlarakGider() {
         val api = RecordingApi()
         withApi(api) {

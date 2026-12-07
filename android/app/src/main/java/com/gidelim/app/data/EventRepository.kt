@@ -58,6 +58,9 @@ object EventRepository {
 
     // Kullanıcının ilgi alanları. Sunucudaki profilden gelir, telefonda da saklanır.
     private val interests = mutableStateListOf<Category>()
+
+    // Seçilen alt türler (Basketbol, Caz...). Sunucuda profiles.interest_tags'te (AuthRepository.saveInterests).
+    private val subInterests = mutableStateListOf<SubInterest>()
     private var prefs: SharedPreferences? = null
 
     // Uygulama açılırken bir kez çağrılır (MainActivity): kayıtlı ilgi alanlarını yükler.
@@ -70,6 +73,12 @@ object EventRepository {
         interests.addAll(
             saved.split(",").mapNotNull { name -> Category.entries.find { it.name == name } }
         )
+        val savedSubs = p.getString("sub_interests", "") ?: ""
+        subInterests.clear()
+        subInterests.addAll(
+            savedSubs.split(",").mapNotNull { name -> SubInterest.entries.find { it.name == name } }
+                .filter { it.category in interests }
+        )
     }
 
     fun getInterests(): List<Category> = interests.toList()
@@ -81,6 +90,18 @@ object EventRepository {
         interests.clear()
         interests.addAll(Category.entries.filter { it in selected }) // kategori sırasını koru
         prefs?.edit()?.putString("interests", interests.joinToString(",") { it.name })?.apply()
+        // Kaldırılan kategorinin türleri de gider
+        if (subInterests.any { it.category !in interests }) setSubInterests(subInterests.toList())
+    }
+
+    fun getSubInterests(): List<SubInterest> = subInterests.toList()
+
+    // Alt türleri kaydet (sadece seçili kategorilerin türleri kalır).
+    fun setSubInterests(selected: Collection<SubInterest>) {
+        val keep = SubInterest.entries.filter { it in selected && it.category in interests }
+        subInterests.clear()
+        subInterests.addAll(keep)
+        prefs?.edit()?.putString("sub_interests", keep.joinToString(",") { it.name })?.apply()
     }
 
     // ---- Etkinlikler (sunucudan) ----
@@ -114,7 +135,7 @@ object EventRepository {
     // categories boşsa: tüm kategoriler. maxKm: en fazla kaç km uzaklıkta (null: sınırsız; konum yoksa uygulanmaz).
     // query: arama metni ("#caz" gibi # ile başlarsa sadece o etikete bakar).
     // from / to: dateFilter = CUSTOM iken seçilen günler (to yoksa tek gün).
-    // minPrice / maxPrice, studentDiscount, accessible: sunucuda henüz yok, gelen sonuçlar telefonda süzülür.
+    // minPrice / maxPrice (fiyat aralığı), studentDiscount, accessible: hepsi sunucuda süzülür.
     suspend fun search(
         categories: Set<Category> = emptySet(),
         dateFilter: DateFilter = DateFilter.ALL,
@@ -140,12 +161,13 @@ object EventRepository {
             freeOnly = onlyFree,
             lat = origin?.first,
             lng = origin?.second,
-            radiusKm = if (origin != null) maxKm else null
+            radiusKm = if (origin != null) maxKm else null,
+            minPrice = minPrice.takeIf { it > 0 },
+            maxPrice = maxPrice,
+            studentOnly = studentDiscount,
+            accessibleOnly = accessible
         )
         return remember(api.search(params))
-            .filter { it.price >= minPrice && (maxPrice == null || it.price <= maxPrice) }
-            .filter { !studentDiscount || it.studentDiscount }
-            .filter { !accessible || it.accessible }
     }
 
     // Aramada geçmiş etkinlikler de bulunsun (ör. yorum yazdığın konser). Arama boşsa liste boş.
@@ -167,17 +189,20 @@ object EventRepository {
         FakeData.currentUser.copy(name = ProfileRepository.name, interests = interests.toList())
 
     // "Senin için": sunucudaki öneri fonksiyonundan (Yankı'nın modeli gelene kadar sunucunun yedek önericisi).
-    // Kayıtta "Öğrenciyim" / "Erişilebilir etkinlikleri öne çıkar" seçildiyse uyan etkinlikler öne geçer
-    // (aynı puandakiler sunucunun sırasında kalır).
+    // Seçilen alt türe uyan etkinlikler (ör. Spor → Basketbol) en öne geçer; sonra kayıtta
+    // "Öğrenciyim" / "Erişilebilir etkinlikleri öne çıkar" seçildiyse uyanlar (aynı puandakiler sunucunun
+    // sırasında kalır). Alt tür seçildiyse sunucudan daha geniş bir liste istenir ki uyanlar içinde olsun.
     suspend fun getRecommendedEvents(): List<Event> {
-        val ids = api.recommendations(10)
+        val subs = subInterests.toList()
+        val ids = api.recommendations(if (subs.isEmpty()) 10 else 30)
         if (ids.isEmpty()) return emptyList()
         val byId = remember(api.getEvents(ids)).associateBy { it.id }
         return ids.mapNotNull { byId[it] } // sunucunun sırasını koru
             .filter { !isPast(it) }
-            .sortedByDescending {
-                (if (ProfileRepository.isStudent && it.studentDiscount) 1 else 0) +
-                    (if (ProfileRepository.prefersAccessible && it.accessible) 1 else 0)
+            .sortedByDescending { e ->
+                (if (subs.any { it.matches(e) }) 3 else 0) +
+                    (if (ProfileRepository.isStudent && e.studentDiscount) 1 else 0) +
+                    (if (ProfileRepository.prefersAccessible && e.accessible) 1 else 0)
             }
             .take(5)
     }
@@ -296,9 +321,10 @@ object EventRepository {
         attendance.clear()
         myReviews.clear()
         interests.clear()
+        subInterests.clear()
         viewed.clear()
         pendingViews.clear()
-        prefs?.edit()?.remove("interests")?.apply()
+        prefs?.edit()?.remove("interests")?.remove("sub_interests")?.apply()
     }
 
     // Bir etkinliğin yorumları, en yeniden eskiye.

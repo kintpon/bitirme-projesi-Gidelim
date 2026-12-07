@@ -5,10 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -27,8 +28,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gidelim.app.R
 import com.gidelim.app.data.Category
+import com.gidelim.app.data.SubInterest
 
-// İlgi alanı seçim ekranı.
+// İlgi alanı seçim ekranı. Bir kategori seçilince altında türleri açılır (Spor → Futbol, Basketbol...).
+// Tür seçmek isteğe bağlı: seçilmezse kategorinin tamamı, seçilirse o türler "Senin için"de öne çıkar.
 // İki yerde kullanılıyor:
 //  - İlk açılış (isEditing = false): geri butonu yok, buton "Devam".
 //  - Ayarlar'dan düzenleme (isEditing = true): geri butonu var, buton "Kaydet".
@@ -36,13 +39,15 @@ import com.gidelim.app.data.Category
 @Composable
 fun InterestsScreen(
     initial: Set<Category>,
+    initialSubs: Set<SubInterest>,
     isEditing: Boolean,
-    onDone: (Set<Category>) -> Unit,
+    onDone: (Set<Category>, Set<SubInterest>) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Kaydet'e basılana kadar seçimler sadece bu ekranda tutuluyor.
     var selected by remember { mutableStateOf(initial) }
+    var selectedSubs by remember { mutableStateOf(initialSubs) }
 
     Column(
         modifier = modifier
@@ -70,29 +75,70 @@ fun InterestsScreen(
             style = MaterialTheme.typography.bodyLarge
         )
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        // Kategoriler + seçilenlerin türleri (liste uzayabilir: kaydırılabilir, buton altta sabit)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Category.entries.forEach { category ->
-                val isSelected = category in selected
-                FilterChip(
-                    selected = isSelected,
-                    onClick = {
-                        selected = if (isSelected) selected - category else selected + category
-                    },
-                    label = {
-                        Text(
-                            text = category.label,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Category.entries.forEach { category ->
+                    val isSelected = category in selected
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            if (isSelected) {
+                                selected = selected - category
+                                selectedSubs = selectedSubs.filter { it.category != category }.toSet()
+                            } else {
+                                selected = selected + category
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = category.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                    )
+                }
+            }
+
+            // Seçilen her kategorinin türleri (türü olmayan Stand-up gibi kategoriler atlanır)
+            Category.entries.filter { it in selected && SubInterest.of(it).isNotEmpty() }.forEach { category ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.interests_sub_title, category.label),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SubInterest.of(category).forEach { sub ->
+                            val isOn = sub in selectedSubs
+                            FilterChip(
+                                selected = isOn,
+                                onClick = { selectedSubs = if (isOn) selectedSubs - sub else selectedSubs + sub },
+                                label = { Text(sub.label) }
+                            )
+                        }
                     }
+                }
+            }
+            if (selected.any { SubInterest.of(it).isNotEmpty() }) {
+                Text(
+                    text = stringResource(R.string.interests_sub_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
-
-        Spacer(modifier = Modifier.weight(1f))
 
         if (selected.isEmpty()) {
             Text(
@@ -101,7 +147,7 @@ fun InterestsScreen(
             )
         }
         Button(
-            onClick = { onDone(selected) },
+            onClick = { onDone(selected, selectedSubs.filter { it.category in selected }.toSet()) },
             enabled = selected.isNotEmpty(),
             modifier = Modifier.fillMaxWidth()
         ) {

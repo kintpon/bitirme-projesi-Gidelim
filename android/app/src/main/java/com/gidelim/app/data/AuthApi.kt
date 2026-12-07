@@ -10,7 +10,10 @@ data class RemoteProfile(
     val name: String,
     val username: String,
     val bio: String,
-    val interests: List<String>
+    val interests: List<String>,
+    val avatarUrl: String? = null,
+    val inviteCode: String = "",
+    val interestTags: List<String> = emptyList() // alt türler (SubInterest.tag)
 )
 
 // Hesap işlemlerinin nereden yapıldığı. Uygulamada Supabase (remote/SupabaseAuthApi),
@@ -22,7 +25,14 @@ interface AuthApi {
     suspend fun signOut()
     suspend fun deleteAccount()
     suspend fun loadProfile(): RemoteProfile?
-    suspend fun saveInterests(categories: List<String>)
+    // categories: Category adları, tags: alt tür etiketleri (SubInterest.tag)
+    suspend fun saveInterests(categories: List<String>, tags: List<String>)
+    // Oturumdaki kullanıcının kimliği (UUID); giriş yapılmamışsa null
+    fun currentUserId(): String?
+    suspend fun updateProfile(name: String, username: String, bio: String)
+    // Profil fotoğrafını yükler (512x512 JPEG), herkese açık adresini döndürür
+    suspend fun uploadAvatar(jpeg: ByteArray): String
+    suspend fun removeAvatar()
 }
 
 // Sunucunun sahte hâli (testler için): her doğru biçimli girişi kabul eder,
@@ -40,7 +50,25 @@ class FakeAuthApi : AuthApi {
     override suspend fun signOut() {}
     override suspend fun deleteAccount() { profile = null }
     override suspend fun loadProfile(): RemoteProfile? = profile
-    override suspend fun saveInterests(categories: List<String>) {
-        profile = profile?.copy(interests = categories)
+    override suspend fun saveInterests(categories: List<String>, tags: List<String>) {
+        profile = profile?.copy(interests = categories, interestTags = tags)
+    }
+    // Testlerde "ben" hep aynı kişi
+    override fun currentUserId(): String = FAKE_USER_ID
+    override suspend fun updateProfile(name: String, username: String, bio: String) {
+        if (username in takenUsernames) throw AuthException(AuthError.USERNAME_TAKEN)
+        profile = profile?.copy(name = name, username = username, bio = bio)
+    }
+    override suspend fun uploadAvatar(jpeg: ByteArray): String {
+        val url = "https://ornek/avatars/$FAKE_USER_ID/avatar.jpg?v=${jpeg.size}"
+        profile = profile?.copy(avatarUrl = url)
+        return url
+    }
+    override suspend fun removeAvatar() {
+        profile = profile?.copy(avatarUrl = null)
+    }
+
+    companion object {
+        const val FAKE_USER_ID = "u-ben"
     }
 }

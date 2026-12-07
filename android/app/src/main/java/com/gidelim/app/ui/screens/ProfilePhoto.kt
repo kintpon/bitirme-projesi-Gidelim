@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import coil3.compose.AsyncImage
 import java.io.File
 
 // Profil fotoğrafı yardımcıları.
@@ -65,6 +66,10 @@ fun decodePhoto(context: Context, uri: Uri, maxSize: Int = PHOTO_SIZE): Bitmap? 
     else Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(degrees) }, true)
 }.getOrNull()
 
+// Fotoğrafı sunucuya göndermek için JPEG baytlarına çevirir.
+fun photoJpegBytes(bitmap: Bitmap): ByteArray =
+    java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+
 // Kırpılmış fotoğrafı profile.jpg olarak kaydeder; dosya yolunu döndürür (hata olursa null).
 fun saveProfilePhoto(context: Context, bitmap: Bitmap): String? {
     return runCatching {
@@ -82,11 +87,13 @@ fun deleteProfilePhoto(context: Context) {
 fun loadProfilePhoto(path: String): ImageBitmap? =
     runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
 
-// Yuvarlak profil resmi: fotoğraf varsa o, yoksa baş harfler.
+// Yuvarlak profil resmi: telefondaki fotoğraf (photo) varsa o, yoksa sunucudaki adres (url, Coil ile
+// indirilir ve telefonda saklanır), o da yoksa baş harfler.
 @Composable
 fun ProfileAvatar(
     photo: ImageBitmap?,
     name: String,
+    url: String? = null,
     size: Dp,
     textStyle: TextStyle,
     modifier: Modifier = Modifier
@@ -103,6 +110,13 @@ fun ProfileAvatar(
         if (photo != null) {
             Image(
                 bitmap = photo,
+                contentDescription = stringResource(R.string.photo_profile),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (url != null) {
+            AsyncImage(
+                model = url,
                 contentDescription = stringResource(R.string.photo_profile),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

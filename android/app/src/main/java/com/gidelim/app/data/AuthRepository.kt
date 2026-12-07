@@ -21,6 +21,11 @@ object AuthRepository {
     var email by mutableStateOf("")
         private set
 
+    // Oturumdaki kullanıcının sunucudaki kimliği (UUID); giriş yapılmamışsa boş.
+    // Gruplarda ve oylarda "ben" (ME) bu kimlik.
+    val userId: String
+        get() = api.currentUserId() ?: ""
+
     // Açılışta oturumun telefonda olup olmadığına bakıldı mı? Bakılana kadar ekranda bekleme gösterilir.
     // (Testlerde ve sahte sunucuda hemen true.)
     var sessionChecked by mutableStateOf(true)
@@ -91,6 +96,7 @@ object AuthRepository {
             rethrowIfCancelled(e)
             return errorText(e.toAuthError())
         }
+        clearLocalUserData() // telefonda önceki kullanıcıdan kalanlar (fotoğraf, arkadaşlar...) silinsin
         setLoggedIn(email.trim())
         syncProfile()
         return null
@@ -120,6 +126,7 @@ object AuthRepository {
             rethrowIfCancelled(e)
             return errorText(e.toAuthError())
         }
+        clearLocalUserData() // telefonda önceki kullanıcıdan kalanlar (fotoğraf, arkadaşlar...) silinsin
         ProfileRepository.save(name, username, "")
         // Öğrenci / erişilebilirlik tercihleri şimdilik sadece telefonda (KVKK metni de böyle diyor)
         ProfileRepository.setPreferences(isStudent, prefersAccessible)
@@ -138,12 +145,19 @@ object AuthRepository {
         syncing = true
         try {
             val remote = api.loadProfile() ?: return
-            ProfileRepository.applyRemote(remote.name, remote.username, remote.bio)
+            ProfileRepository.applyRemote(remote.name, remote.username, remote.bio, remote.avatarUrl, remote.inviteCode)
             val remoteInterests = remote.interests.mapNotNull { n -> Category.entries.find { it.name == n } }
             if (remoteInterests.isNotEmpty()) {
                 EventRepository.setInterests(remoteInterests)
+                val remoteSubs = SubInterest.fromTags(remote.interestTags, remoteInterests)
+                if (remoteSubs.isNotEmpty()) {
+                    EventRepository.setSubInterests(remoteSubs)
+                } else if (EventRepository.getSubInterests().isNotEmpty()) {
+                    // Türler önceki sürümde sadece telefonda tutuluyordu: sunucuya gönder
+                    api.saveInterests(remoteInterests.map { it.name }, EventRepository.getSubInterests().map { it.tag })
+                }
             } else if (EventRepository.hasInterests()) {
-                api.saveInterests(EventRepository.getInterests().map { it.name })
+                api.saveInterests(EventRepository.getInterests().map { it.name }, EventRepository.getSubInterests().map { it.tag })
             }
         } catch (e: Exception) {
             rethrowIfCancelled(e) // internet yoksa telefondaki bilgilerle devam
@@ -152,11 +166,13 @@ object AuthRepository {
         }
     }
 
-    // İlgi alanlarını kaydet: telefonda hemen, sunucuda arka planda (internet yoksa sonraki girişte gider).
-    suspend fun saveInterests(selected: Set<Category>) {
+    // İlgi alanlarını ve türlerini kaydet: telefonda hemen, sunucuda arka planda
+    // (internet yoksa sonraki girişte gider).
+    suspend fun saveInterests(selected: Set<Category>, subs: Collection<SubInterest> = EventRepository.getSubInterests()) {
         EventRepository.setInterests(selected)
+        EventRepository.setSubInterests(subs)
         try {
-            api.saveInterests(EventRepository.getInterests().map { it.name })
+            api.saveInterests(EventRepository.getInterests().map { it.name }, EventRepository.getSubInterests().map { it.tag })
         } catch (e: Exception) {
             rethrowIfCancelled(e)
         }
@@ -199,6 +215,8 @@ object AuthRepository {
         email = ""
         EventRepository.clearUserData()
         ProfileRepository.reset()
+        FriendRepository.clear()
+        GroupRepository.clear()
     }
 
     private fun setLoggedIn(newEmail: String) {

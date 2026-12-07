@@ -4,6 +4,7 @@ import java.time.LocalDate
 
 // Sunucuya giden etkinlik araması. null olan alanlar gönderilmez.
 // lat / lng / radiusKm: "Yakınımdakiler" seçiliyse (mesafe sunucuda hesaplanır, konum kaydedilmez).
+// minPrice / maxPrice: fiyat aralığı (TL); studentOnly / accessibleOnly: sadece öğrenci indirimli / erişilebilir.
 data class SearchParams(
     val query: String? = null,
     val categories: Set<Category> = emptySet(),
@@ -14,7 +15,11 @@ data class SearchParams(
     val lng: Double? = null,
     val radiusKm: Double? = null,
     val past: Boolean = false,
-    val limit: Int = 100
+    val limit: Int = 100,
+    val minPrice: Int? = null,
+    val maxPrice: Int? = null,
+    val studentOnly: Boolean = false,
+    val accessibleOnly: Boolean = false
 )
 
 // Etkinlik verisinin nereden geldiği. Uygulamada Supabase (remote/SupabaseEventApi),

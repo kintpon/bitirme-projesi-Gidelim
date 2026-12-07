@@ -312,5 +312,11 @@
     <string name="error_title">No connection</string>
     <string name="error_text">Check your internet connection and try again.</string>
     <string name="error_retry">Try again</string>
+    <string name="interests_sub_title">%1$s types</string>
+    <string name="interests_sub_hint">Picking types is optional. The types you pick come first in your recommendations; other events in the category still show up.</string>
+    <string name="error_action">Couldn\'t complete that. Check your connection and try again.</string>
+    <string name="groups_leave_admin_q">Are you sure you want to leave \"%1$s\"? The oldest member becomes the admin; if no one else is in the group, it will be deleted.</string>
+    <string name="invite_checking">Checking the invite…</string>
+    <string name="invite_no_code">Your invite code hasn\'t loaded yet. Check your connection.</string>
     <string name="assistant_typing">Assistant is typing…</string>
 </resources>

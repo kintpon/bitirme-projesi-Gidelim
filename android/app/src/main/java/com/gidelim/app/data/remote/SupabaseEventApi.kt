@@ -35,7 +35,7 @@ private data class EventDto(
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("rating_avg") val ratingAvg: Double? = null,
     @SerialName("rating_count") val ratingCount: Int = 0,
-    // Sunucuda henüz yok (Tuğra'dan istendi); eklenince kendiliğinden dolar.
+    // Etkinlik girilirken işaretlenir (yoksa false)
     @SerialName("student_discount") val studentDiscount: Boolean = false,
     val accessible: Boolean = false
 ) {
@@ -102,6 +102,10 @@ class SupabaseEventApi : EventApi {
                 put("p_radius_km", params.radiusKm)
             }
             if (params.past) put("p_past", true)
+            params.minPrice?.let { put("p_min_price", it) }
+            params.maxPrice?.let { put("p_max_price", it) }
+            if (params.studentOnly) put("p_student_discount", true)
+            if (params.accessibleOnly) put("p_accessible", true)
             put("p_limit", params.limit)
             put("p_offset", 0)
         }

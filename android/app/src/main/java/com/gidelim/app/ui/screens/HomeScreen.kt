@@ -9,6 +9,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -332,8 +334,8 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
     }
 
     if (showFilters) {
-        // skipPartiallyExpanded: panel yarım değil, içeriği kadar tam açılır;
-        // böylece alttaki "N etkinliği göster" butonu kaydırmadan görünür.
+        // skipPartiallyExpanded: panel yarım değil, içeriği kadar tam açılır.
+        // Ekrana sığmazsa panelin içi kaydırılır (FilterPanel).
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showFilters = false },
@@ -357,9 +359,11 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
 private fun FilterPanel(resultCount: Int, onDone: () -> Unit) {
     var showCalendar by remember { mutableStateOf(false) }
     var showLocationSetup by remember { mutableStateOf(false) }
+    // Küçük ekranlarda panel ekrana sığmayabilir: kaydırılabilir (alttaki butonlara inilebilsin)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

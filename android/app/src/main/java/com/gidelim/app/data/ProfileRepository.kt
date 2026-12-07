@@ -6,9 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-// Kullanıcının profil bilgileri: ad, kullanıcı adı, hakkımda, profil fotoğrafı.
-// Ad, kullanıcı adı ve hakkımda girişte sunucudaki profilden gelir (AuthRepository.syncProfile).
-// ŞİMDİLİK: profil düzenleme ve fotoğraf telefonda (2. pakette sunucuya bağlanacak).
+// Kullanıcının profil bilgileri: ad, kullanıcı adı, hakkımda, profil fotoğrafı, davet kodu.
+// Hepsi sunucudaki profilde (profiles tablosu); girişte oradan gelir (AuthRepository.syncProfile),
+// düzenlenince oraya kaydedilir. Telefonda da bir kopyası tutulur (açılışta hemen görünsün diye).
+// Fotoğraf: sunucuda avatars deposunda (photoUrl); bu telefonda seçildiyse ayrıca dosya olarak (photoPath).
 object ProfileRepository {
 
     const val NAME_MAX = 40
@@ -23,8 +24,17 @@ object ProfileRepository {
     var bio by mutableStateOf("")
         private set
 
-    // Profil fotoğrafının dosya yolu; yoksa null (baş harfler gösterilir)
+    // Profil fotoğrafının bu telefondaki dosya yolu; yoksa null
     var photoPath by mutableStateOf<String?>(null)
+        private set
+
+    // Profil fotoğrafının sunucudaki adresi; yoksa null. Telefonda dosya yoksa (başka telefonda
+    // seçildiyse) ekran fotoğrafı bu adresten indirir. İkisi de yoksa baş harfler gösterilir.
+    var photoUrl by mutableStateOf<String?>(null)
+        private set
+
+    // Arkadaş daveti için sabit kod (sunucu verir). Profil gelmeden boş.
+    var inviteCode by mutableStateOf("")
         private set
 
     // Kayıtta seçilen tercihler (Ayarlar'dan değiştirilebilir). Engellilik bilgisi değil, tercih:
@@ -47,6 +57,8 @@ object ProfileRepository {
         username = p.getString("profile_username", null) ?: username
         bio = p.getString("profile_bio", null) ?: bio
         photoPath = p.getString("profile_photo", null)
+        photoUrl = p.getString("profile_photo_url", null)
+        inviteCode = p.getString("profile_invite_code", null) ?: ""
         isStudent = p.getBoolean("pref_student", false)
         prefersAccessible = p.getBoolean("pref_accessible", false)
     }
@@ -91,31 +103,96 @@ object ProfileRepository {
     }
 
     // Sunucudaki profil geldi (girişte): olduğu gibi al, telefona da kaydet.
-    fun applyRemote(newName: String, newUsername: String, newBio: String) {
+    // Sunucudaki fotoğraf değiştiyse (ya da kaldırıldıysa) telefondaki eski dosya kullanılmaz.
+    fun applyRemote(newName: String, newUsername: String, newBio: String, newPhotoUrl: String? = photoUrl, newInviteCode: String = inviteCode) {
         name = newName
         username = newUsername
         bio = newBio
+        inviteCode = newInviteCode
+        if (newPhotoUrl != photoUrl) {
+            deletePhotoFile()
+            photoUrl = newPhotoUrl
+            photoVersion++
+        }
         prefs?.edit()
             ?.putString("profile_name", name)
             ?.putString("profile_username", username)
             ?.putString("profile_bio", bio)
+            ?.putString("profile_invite_code", inviteCode)
+            ?.putString("profile_photo_url", photoUrl)
+            ?.putString("profile_photo", photoPath)
             ?.apply()
     }
 
-    // Hesap silinince: bilgiler varsayılana döner (fotoğraf dosyasını ekran siler).
+    // Çıkışta, hesap silinince, başka hesapla girişte: bilgiler varsayılana döner, fotoğraf dosyası silinir.
     fun reset() {
         name = "Örnek Kullanıcı"
         username = "ornekkullanici"
         bio = ""
-        photoPath = null
+        deletePhotoFile()
+        photoUrl = null
+        inviteCode = ""
         photoVersion++
         isStudent = false
         prefersAccessible = false
         prefs?.edit()
             ?.remove("profile_name")?.remove("profile_username")
             ?.remove("profile_bio")?.remove("profile_photo")
+            ?.remove("profile_photo_url")?.remove("profile_invite_code")
             ?.remove("pref_student")?.remove("pref_accessible")
             ?.apply()
+    }
+
+    private fun deletePhotoFile() {
+        photoPath?.let { runCatching { java.io.File(it).delete() } }
+        photoPath = null
+    }
+
+    // ---- Sunucuya kaydetme (başarılıysa null, değilse ekranda gösterilecek hata) ----
+
+    // Ad, kullanıcı adı, hakkımda: önce sunucuya, başarılıysa telefona.
+    suspend fun update(newName: String, newUsername: String, newBio: String): String? {
+        validateName(newName)?.let { return it }
+        validateUsername(newUsername)?.let { return it }
+        if (newBio.length > BIO_MAX) return localized("En fazla $BIO_MAX karakter olabilir.", "At most $BIO_MAX characters.")
+        try {
+            AuthRepository.api.updateProfile(newName.trim(), newUsername, newBio.trim())
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            return AuthRepository.errorText((e as? AuthException)?.code ?: AuthError.UNKNOWN)
+        }
+        save(newName, newUsername, newBio)
+        return null
+    }
+
+    // Yeni fotoğraf: sunucuya yükle. Başarılıysa ekran fotoğrafı telefona da kaydeder (setPhoto).
+    suspend fun uploadPhoto(jpeg: ByteArray): String? {
+        val url = try {
+            AuthRepository.api.uploadAvatar(jpeg)
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            return AuthRepository.errorText((e as? AuthException)?.code ?: AuthError.UNKNOWN)
+        }
+        photoUrl = url
+        deletePhotoFile() // eski fotoğrafın dosyası; yenisini ekran kaydeder
+        photoVersion++
+        prefs?.edit()?.putString("profile_photo_url", url)?.remove("profile_photo")?.apply()
+        return null
+    }
+
+    // Fotoğrafı kaldır: sunucudan ve telefondan.
+    suspend fun removePhoto(): String? {
+        try {
+            AuthRepository.api.removeAvatar()
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            return AuthRepository.errorText((e as? AuthException)?.code ?: AuthError.UNKNOWN)
+        }
+        photoUrl = null
+        prefs?.edit()?.remove("profile_photo_url")?.apply()
+        deletePhotoFile()
+        setPhoto(null)
+        return null
     }
 
     // path = null: fotoğraf kaldırıldı

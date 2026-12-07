@@ -11,6 +11,8 @@ import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.storage.storage
+import io.ktor.http.ContentType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
@@ -24,11 +26,23 @@ private data class ProfileDto(
     val username: String = "",
     val bio: String = "",
     val interests: List<String> = emptyList(),
+    @SerialName("interest_tags") val interestTags: List<String> = emptyList(),
+    @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("invite_code") val inviteCode: String = ""
 )
 
 @Serializable
-private data class InterestsUpdate(val interests: List<String>)
+private data class InterestsUpdate(
+    val interests: List<String>,
+    @SerialName("interest_tags") val interestTags: List<String>
+)
+
+@Serializable
+private data class ProfileUpdate(val name: String, val username: String, val bio: String)
+
+// avatar_url = null gönderilince fotoğraf kaldırılmış olur
+@Serializable
+private data class AvatarUpdate(@SerialName("avatar_url") val avatarUrl: String?)
 
 // Hesap işlemleri Supabase Auth ile. Sunucu hataları AuthException'a çevrilir (ekran mesajı için).
 class SupabaseAuthApi : AuthApi {
@@ -93,12 +107,42 @@ class SupabaseAuthApi : AuthApi {
         val uid = db.auth.currentUserOrNull()?.id ?: return@call null
         db.from("profiles").select { filter { eq("id", uid) } }
             .decodeSingleOrNull<ProfileDto>()
-            ?.let { RemoteProfile(it.name, it.username, it.bio, it.interests) }
+            ?.let { RemoteProfile(it.name, it.username, it.bio, it.interests, it.avatarUrl?.takeIf { u -> u.isNotBlank() }, it.inviteCode, it.interestTags) }
     }
 
-    override suspend fun saveInterests(categories: List<String>) = call {
+    override suspend fun saveInterests(categories: List<String>, tags: List<String>) = call {
         val uid = db.auth.currentUserOrNull()?.id ?: return@call
-        db.from("profiles").update(InterestsUpdate(categories)) { filter { eq("id", uid) } }
+        db.from("profiles").update(InterestsUpdate(categories, tags)) { filter { eq("id", uid) } }
+        Unit
+    }
+
+    override fun currentUserId(): String? = db.auth.currentUserOrNull()?.id
+
+    override suspend fun updateProfile(name: String, username: String, bio: String) = call {
+        val uid = db.auth.currentUserOrNull()?.id ?: throw AuthException(AuthError.UNKNOWN)
+        db.from("profiles").update(ProfileUpdate(name, username, bio)) { filter { eq("id", uid) } }
+        Unit
+    }
+
+    // Fotoğraf: avatars/<kullanıcı id>/avatar.jpg (her yüklemede üzerine yazılır).
+    // Adresin sonuna ?v=<zaman> eklenir ki telefonlar eski fotoğrafı önbellekten göstermesin.
+    override suspend fun uploadAvatar(jpeg: ByteArray): String = call {
+        val uid = db.auth.currentUserOrNull()?.id ?: throw AuthException(AuthError.UNKNOWN)
+        val path = "$uid/avatar.jpg"
+        val bucket = db.storage.from("avatars")
+        bucket.upload(path, jpeg) {
+            upsert = true
+            contentType = ContentType.Image.JPEG
+        }
+        val url = bucket.publicUrl(path) + "?v=" + System.currentTimeMillis()
+        db.from("profiles").update(AvatarUpdate(url)) { filter { eq("id", uid) } }
+        url
+    }
+
+    override suspend fun removeAvatar() = call {
+        val uid = db.auth.currentUserOrNull()?.id ?: throw AuthException(AuthError.UNKNOWN)
+        db.from("profiles").update(AvatarUpdate(null)) { filter { eq("id", uid) } }
+        db.storage.from("avatars").delete("$uid/avatar.jpg")
         Unit
     }
 

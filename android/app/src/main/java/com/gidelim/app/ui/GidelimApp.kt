@@ -152,9 +152,12 @@ fun GidelimApp() {
             !loggedIn -> AuthScreen(modifier = screenModifier)
             showInterests -> InterestsScreen(
                 initial = EventRepository.getInterests().toSet(),
+                initialSubs = EventRepository.getSubInterests().toSet(),
                 isEditing = !needsOnboarding,
-                onDone = {
-                    scope.launch { AuthRepository.saveInterests(it) } // telefonda hemen, sunucuda arka planda
+                onDone = { categories, subs ->
+                    EventRepository.setInterests(categories)
+                    EventRepository.setSubInterests(subs)
+                    scope.launch { AuthRepository.saveInterests(categories, subs) } // telefonda hemen, sunucuda arka planda
                     editingInterests = false
                 },
                 onBack = { editingInterests = false },
@@ -244,6 +247,6 @@ fun GidelimApp() {
     // Uygulama bir davet bağlantısıyla (QR / paylaşılan bağlantı) açıldıysa: giriş yapıldıktan sonra sor
     val invite = FriendRepository.pendingInvite
     if (invite != null && loggedIn) {
-        InviteDialog(username = invite, onClose = { FriendRepository.pendingInvite = null })
+        InviteDialog(code = invite, onClose = { FriendRepository.pendingInvite = null })
     }
 }

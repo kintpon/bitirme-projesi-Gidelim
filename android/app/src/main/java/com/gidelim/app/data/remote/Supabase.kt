@@ -8,6 +8,7 @@ import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.functions.Functions
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.serializer.KotlinXSerializer
+import io.github.jan.supabase.storage.Storage
 import kotlinx.serialization.json.Json
 
 // Supabase istemcisi (tek tane). Adres ve anahtar local.properties → BuildConfig'ten gelir.
@@ -23,6 +24,7 @@ object Supabase {
             install(Auth)
             install(Postgrest)
             install(Functions)
+            install(Storage) // profil fotoğrafları (avatars)
         }
     }
 

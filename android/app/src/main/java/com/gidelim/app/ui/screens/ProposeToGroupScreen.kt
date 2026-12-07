@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +59,9 @@ fun ProposeToGroupScreen(
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(listOf<Int>()) }
+    val action = rememberServerAction()
+    // Gruplar sunucudan (internet yoksa eldeki liste)
+    LaunchedEffect(Unit) { GroupRepository.refreshQuietly() }
     val groups = GroupRepository.searchMyGroups(query)
     val hasAnyGroup = GroupRepository.myGroups().isNotEmpty()
 
@@ -102,7 +106,9 @@ fun ProposeToGroupScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (!hasAnyGroup) {
+            if (!GroupRepository.loaded) {
+                item { LoadingView() }
+            } else if (!hasAnyGroup) {
                 item {
                     Text(
                         text = stringResource(R.string.propose_no_groups),
@@ -169,13 +175,14 @@ fun ProposeToGroupScreen(
         Button(
             onClick = {
                 val names = selected.mapNotNull { GroupRepository.getGroup(it)?.name }
-                selected.forEach { GroupRepository.proposeEvent(it, event.id) }
-                onProposed(
+                val message =
                     if (names.size == 1) context.getString(R.string.proposed_one, names[0])
                     else context.getString(R.string.proposed_many, names.dropLast(1).joinToString(", "), names.last())
-                )
+                action.run(onSuccess = { onProposed(message) }) {
+                    selected.forEach { GroupRepository.proposeEvent(it, event.id) }
+                }
             },
-            enabled = selected.isNotEmpty(),
+            enabled = selected.isNotEmpty() && !action.busy,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 16.dp)
