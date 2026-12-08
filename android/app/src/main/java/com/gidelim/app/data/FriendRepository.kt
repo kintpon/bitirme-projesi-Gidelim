@@ -4,112 +4,136 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.util.Locale
 
 // Biriyle olan arkadaşlık durumu
 enum class FriendStatus { FRIEND, REQUEST_SENT, REQUEST_RECEIVED, NONE }
 
-// Arkadaşlar, arkadaşlık istekleri ve davet bağlantısı.
+// Arkadaşlar, arkadaşlık istekleri ve davet bağlantısı. Veriler sunucuda (remote/SupabaseFriendApi).
 // İki yol var: (1) kullanıcı adıyla arayıp istek göndermek, karşı taraf kabul edince arkadaş olunur;
 // (2) davet bağlantısı / QR kodu: açan kişi davet edenle doğrudan arkadaş olur.
-// ŞİMDİLİK SAHTE: kullanıcılar uydurma, gönderilen istekler kabul edilmeden bekler.
-// Backend gelince (Tuğra) kullanıcı arama, istekler ve davetler sunucudan gelecek; ekranlar aynı kalacak.
+// Her işlemden sonra listeler sunucudan yeniden alınır (ekranda hep sunucudaki hâl görünür).
 object FriendRepository {
 
-    private val TR = Locale.forLanguageTag("tr")
+    // MainActivity uygulamada Supabase'i koyar; testlerde sahte kalır.
+    var api: FriendApi = FakeFriendApi()
 
-    // Uygulamadaki (sahte) kullanıcılar
-    val users = listOf(
-        Friend(1, "Elif K.", "elif.k"),
-        Friend(2, "Mert A.", "mert.a"),
-        Friend(3, "Zeynep T.", "zeynep.t"),
-        Friend(4, "Can D.", "can.d"),
-        Friend(5, "Selin Y.", "selin.y"),
-        Friend(6, "Burak Ö.", "burak.o"),
-        Friend(7, "Deniz A.", "deniz.a"),
-        Friend(8, "Ece S.", "ece.s"),
-        Friend(9, "Ali R.", "ali.r"),
-        Friend(10, "Nil B.", "nil.b")
-    )
+    private val friendList = mutableStateListOf<Friend>()
+    private val incoming = mutableStateListOf<FriendRequest>()
+    private val outgoing = mutableStateListOf<FriendRequest>()
 
-    private val friendIds = mutableStateListOf(1, 2, 3, 4, 5, 6)
-    private val incoming = mutableStateListOf(7) // Deniz A. arkadaşlık isteği göndermiş
-    private val outgoing = mutableStateListOf<Int>()
+    // Listeler en az bir kez sunucudan geldi mi? (Gelene kadar ekranda bekleme gösterilir)
+    var loaded by mutableStateOf(false)
+        private set
 
-    fun user(id: Int): Friend? = users.find { it.id == id }
+    // Sunucudan listeleri al. İnternet yoksa hata fırlatır (ekran "Bağlantı yok" der).
+    suspend fun refresh() {
+        val lists = api.load()
+        friendList.clear(); friendList.addAll(lists.friends.sortedBy { normalizeText(it.name) })
+        incoming.clear(); incoming.addAll(lists.incoming)
+        outgoing.clear(); outgoing.addAll(lists.outgoing)
+        loaded = true
+    }
 
-    fun userByUsername(username: String): Friend? = users.find { it.username == username }
+    // Arka planda yenile; hata olursa eldeki listeyle devam (ör. Profil'deki arkadaş sayısı)
+    suspend fun refreshQuietly() {
+        try {
+            refresh()
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        }
+    }
 
-    fun friends(): List<Friend> = users.filter { it.id in friendIds }
+    // Çıkışta / başka hesapla girişte: önceki kullanıcının listeleri silinir
+    // (bekleyen davet kalır: davet linkiyle açılıp sonra giriş yapılabilir)
+    fun clear() {
+        friendList.clear(); incoming.clear(); outgoing.clear()
+        loaded = false
+    }
 
-    fun incomingRequests(): List<Friend> = incoming.mapNotNull { user(it) }
+    fun friends(): List<Friend> = friendList.toList()
 
-    fun outgoingRequests(): List<Friend> = outgoing.mapNotNull { user(it) }
+    fun incomingRequests(): List<Friend> = incoming.map { it.user }
 
-    fun status(id: Int): FriendStatus = when (id) {
-        in friendIds -> FriendStatus.FRIEND
-        in outgoing -> FriendStatus.REQUEST_SENT
-        in incoming -> FriendStatus.REQUEST_RECEIVED
+    fun outgoingRequests(): List<Friend> = outgoing.map { it.user }
+
+    fun user(id: String): Friend? =
+        friendList.find { it.id == id } ?: incoming.find { it.user.id == id }?.user ?: outgoing.find { it.user.id == id }?.user
+
+    fun status(id: String): FriendStatus = when {
+        friendList.any { it.id == id } -> FriendStatus.FRIEND
+        outgoing.any { it.user.id == id } -> FriendStatus.REQUEST_SENT
+        incoming.any { it.user.id == id } -> FriendStatus.REQUEST_RECEIVED
         else -> FriendStatus.NONE
     }
 
     // Kullanıcı adında ya da adında geçenler ("@" ile yazılsa da olur). Boş aramada liste boş.
-    fun search(query: String): List<Friend> {
-        val q = normalizeText(query.trim().removePrefix("@"))
+    suspend fun search(query: String): List<Friend> {
+        val q = query.trim().removePrefix("@").trim()
         if (q.isEmpty()) return emptyList()
-        return users.filter { normalizeText(it.username).contains(q) || normalizeText(it.name).contains(q) }
+        return api.search(q).filter { it.id != AuthRepository.userId }
     }
 
-    // İstek gönder. Karşı taraf zaten bize istek gönderdiyse doğrudan arkadaş olunur.
-    fun sendRequest(id: Int) {
-        when (status(id)) {
-            FriendStatus.NONE -> if (user(id) != null) outgoing.add(id)
-            FriendStatus.REQUEST_RECEIVED -> accept(id)
-            else -> {}
-        }
+    // ---- İşlemler (sunucuya gider; hata olursa fırlatır, ekran "yapılamadı" der) ----
+
+    // İstek gönder. Karşı taraf zaten bize istek gönderdiyse doğrudan arkadaş olunur (sunucu yapar).
+    suspend fun sendRequest(id: String) {
+        if (status(id) == FriendStatus.FRIEND || status(id) == FriendStatus.REQUEST_SENT) return
+        api.sendRequest(id)
+        refresh()
     }
 
-    fun cancelRequest(id: Int) {
-        outgoing.remove(id)
+    suspend fun cancelRequest(id: String) {
+        val r = outgoing.find { it.user.id == id } ?: return
+        api.cancel(r.requestId)
+        refresh()
     }
 
-    fun accept(id: Int) {
-        if (incoming.remove(id)) friendIds.add(id)
+    suspend fun accept(id: String) {
+        val r = incoming.find { it.user.id == id } ?: return
+        api.respond(r.requestId, accept = true)
+        refresh()
     }
 
-    fun decline(id: Int) {
-        incoming.remove(id)
+    suspend fun decline(id: String) {
+        val r = incoming.find { it.user.id == id } ?: return
+        api.respond(r.requestId, accept = false)
+        refresh()
     }
 
     // Arkadaşlıktan çıkarmak kişiyi ortak gruplardan çıkarmaz (gruplar ayrı yönetiliyor).
-    fun removeFriend(id: Int) {
-        friendIds.remove(id)
+    suspend fun removeFriend(id: String) {
+        api.remove(id)
+        refresh()
     }
 
     // ---- Davet bağlantısı / QR ----
-    // Şimdilik uygulamanın kendi bağlantı biçimi (gidelim://davet/kullaniciadi).
-    // Backend'le birlikte gerçek bir web adresi (https://...) olacak ki WhatsApp'ta tıklanabilsin.
+    // Paylaşılan bağlantı bir web sayfası (WhatsApp'ta tıklanabilsin diye); sayfa uygulamayı
+    // gidelim://davet/<kod> ile açar. Kod, kullanıcının sunucudaki sabit davet kodu (profiles.invite_code).
 
-    const val INVITE_PREFIX = "gidelim://davet/"
+    const val INVITE_WEB = "https://kintpon.github.io/bitirme-projesi-Gidelim/davet/?kod="
+    const val INVITE_APP = "gidelim://davet/"
 
-    fun inviteLink(username: String): String = INVITE_PREFIX + username
+    fun inviteLink(code: String): String = INVITE_WEB + code
 
-    // Bağlantıdan kullanıcı adını çıkarır; bağlantı bizim değilse null.
-    fun parseInvite(link: String): String? =
-        link.takeIf { it.startsWith(INVITE_PREFIX) }
-            ?.removePrefix(INVITE_PREFIX)
-            ?.trimEnd('/')
-            ?.takeIf { ProfileRepository.validateUsername(it) == null }
+    // Bağlantıdan davet kodunu çıkarır (uygulama bağlantısı ya da web bağlantısı); bizim değilse null.
+    fun parseInvite(link: String): String? {
+        val code = when {
+            link.startsWith(INVITE_APP) -> link.removePrefix(INVITE_APP).trimEnd('/')
+            link.startsWith(INVITE_WEB) -> link.removePrefix(INVITE_WEB).substringBefore('&')
+            else -> return null
+        }
+        return code.takeIf { Regex("[A-Za-z0-9]{4,64}").matches(it) }
+    }
 
-    // Uygulama bir davet bağlantısıyla açılınca burada bekler; ekran sorar.
+    // Uygulama bir davet bağlantısıyla açılınca kod burada bekler; giriş yapılınca ekran sorar.
     var pendingInvite by mutableStateOf<String?>(null)
 
-    // Daveti kabul et: davet eden kişiyle arkadaş olunur. Kişi bulunamazsa null.
-    fun acceptInvite(username: String): Friend? {
-        val friend = userByUsername(username) ?: return null
-        incoming.remove(friend.id)
-        outgoing.remove(friend.id)
-        if (friend.id !in friendIds) friendIds.add(friend.id)
-        return friend
+    // Davet edenin bilgileri (kod geçersizse null)
+    suspend fun inviter(code: String): Friend? = api.findByInviteCode(code)
+
+    // Daveti kabul et: davet eden kişiyle doğrudan arkadaş olunur.
+    suspend fun acceptInvite(code: String) {
+        api.acceptInvite(code)
+        refresh()
     }
 }

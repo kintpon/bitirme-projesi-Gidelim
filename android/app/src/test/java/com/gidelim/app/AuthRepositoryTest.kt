@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Giriş / kayıt kuralları (şimdilik sahte giriş; sadece biçim kontrolü).
+// Giriş / kayıt kuralları (sahte sunucuyla: FakeAuthApi).
 class AuthRepositoryTest {
 
     @Test
@@ -33,46 +33,62 @@ class AuthRepositoryTest {
 
     @Test
     fun giris_hataliBilgiyleOlmaz_dogruBilgiyleOlur() {
-        AuthRepository.logout()
-        assertNotNull(AuthRepository.login("yanlis", "gidelim26"))
-        assertNotNull(AuthRepository.login("kubra@ornek.com", ""))
+        runSync { AuthRepository.logout() }
+        assertNotNull(runSync { AuthRepository.login("yanlis", "gidelim26") })
+        assertNotNull(runSync { AuthRepository.login("kubra@ornek.com", "") })
         assertFalse(AuthRepository.isLoggedIn)
-        assertNull(AuthRepository.login(" kubra@ornek.com ", "herhangi"))
+        assertNull(runSync { AuthRepository.login(" kubra@ornek.com ", "herhangi") })
         assertTrue(AuthRepository.isLoggedIn)
         assertEquals("kubra@ornek.com", AuthRepository.email)
-        AuthRepository.logout()
+        runSync { AuthRepository.logout() }
         assertFalse(AuthRepository.isLoggedIn)
     }
 
     @Test
     fun kayit_kvkkOnayiOlmadanOlmaz() {
-        AuthRepository.logout()
-        assertNotNull(AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", false))
+        runSync { AuthRepository.logout() }
+        assertNotNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", false) })
         assertFalse(AuthRepository.isLoggedIn)
     }
 
     @Test
     fun kayit_sifrelerAyniDegilseOlmaz() {
-        AuthRepository.logout()
-        assertNotNull(AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim62", true))
+        runSync { AuthRepository.logout() }
+        assertNotNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim62", true) })
         assertFalse(AuthRepository.isLoggedIn)
     }
 
     @Test
     fun kayit_basarili_profilOlusur() {
-        AuthRepository.logout()
-        assertNull(AuthRepository.register("Kübra A.", "kubra.a", "kubra@ornek.com", "gidelim26", "gidelim26", true))
+        runSync { AuthRepository.logout() }
+        assertNull(runSync { AuthRepository.register("Kübra A.", "kubra.a", "kubra@ornek.com", "gidelim26", "gidelim26", true) })
         assertTrue(AuthRepository.isLoggedIn)
         assertEquals("Kübra A.", ProfileRepository.name)
         assertEquals("kubra.a", ProfileRepository.username)
-        AuthRepository.logout()
+        runSync { AuthRepository.logout() }
     }
 
     @Test
-    fun google_ileGiris() {
-        AuthRepository.logout()
-        AuthRepository.loginWithGoogle()
-        assertTrue(AuthRepository.isLoggedIn)
-        AuthRepository.logout()
+    fun google_ileGiris_henuzHazirDegil() {
+        runSync { AuthRepository.logout() }
+        val message = AuthRepository.loginWithGoogle()
+        assertTrue(message.isNotBlank())
+        assertFalse(AuthRepository.isLoggedIn)
+    }
+
+    @Test
+    fun kayit_alinmisKullaniciAdiylaOlmaz() {
+        runSync { AuthRepository.logout() }
+        val error = runSync { AuthRepository.register("Ali", "alinmis", "ali@ornek.com", "gidelim26", "gidelim26", true) }
+        assertEquals("Bu kullanıcı adı alınmış.", error)
+        assertFalse(AuthRepository.isLoggedIn)
+    }
+
+    @Test
+    fun cikisYapinca_profilTelefondanSilinir() {
+        runSync { AuthRepository.register("Kübra A.", "kubra.a", "kubra@ornek.com", "gidelim26", "gidelim26", true) }
+        runSync { AuthRepository.logout() }
+        assertEquals("ornekkullanici", ProfileRepository.username)
+        assertEquals("", AuthRepository.email)
     }
 }

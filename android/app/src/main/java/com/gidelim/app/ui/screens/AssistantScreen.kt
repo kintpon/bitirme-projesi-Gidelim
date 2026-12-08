@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,13 +42,15 @@ import com.gidelim.app.R
 import com.gidelim.app.data.AssistantRepository
 import com.gidelim.app.data.ChatMessage
 import com.gidelim.app.data.EventRepository
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 // Hazır soru önerileri (kullanıcı dokununca gönderilir)
 private val SUGGESTIONS = listOf(
-    "Bu hafta sonu ne var?",
-    "Ücretsiz etkinlikler",
-    "Yakınımdaki konserler",
-    "Bugün ne yapsam?"
+    R.string.assistant_suggest_weekend,
+    R.string.assistant_suggest_free,
+    R.string.assistant_suggest_nearby,
+    R.string.assistant_suggest_today
 )
 
 // Asistan ekranı: sohbet balonları + önerilen etkinlik kartları + yazma alanı.
@@ -62,17 +65,19 @@ fun AssistantScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) 
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
+    val scope = rememberCoroutineScope()
     fun send(text: String) {
-        AssistantRepository.send(text)
+        if (AssistantRepository.thinking) return // önceki cevap bekleniyor
+        scope.launch { AssistantRepository.send(text) }
         input = ""
     }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Başlık
         Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
-            Text("Asistan", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.nav_assistant), style = MaterialTheme.typography.headlineSmall)
             Text(
-                text = "Ne yapmak istediğini yaz, sana etkinlik önereyim.",
+                text = stringResource(R.string.assistant_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -90,6 +95,15 @@ fun AssistantScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) 
             itemsIndexed(messages) { _, message ->
                 MessageItem(message = message, onEventClick = onEventClick)
             }
+            if (AssistantRepository.thinking) {
+                item {
+                    Text(
+                        text = stringResource(R.string.assistant_typing),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         // Hazır sorular
@@ -97,7 +111,8 @@ fun AssistantScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) 
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(SUGGESTIONS) { s ->
+            items(SUGGESTIONS) { id ->
+                val s = stringResource(id)
                 AssistChip(onClick = { send(s) }, label = { Text(s) })
             }
         }
@@ -113,7 +128,7 @@ fun AssistantScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) 
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
-                placeholder = { Text("Örn: Bu hafta sonu konser var mı?") },
+                placeholder = { Text(stringResource(R.string.assistant_hint)) },
                 shape = RoundedCornerShape(24.dp),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -132,7 +147,7 @@ fun AssistantScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) 
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_send),
-                    contentDescription = "Gönder",
+                    contentDescription = stringResource(R.string.common_send),
                     tint = MaterialTheme.colorScheme.onPrimary
                 )
             }
@@ -160,7 +175,7 @@ private fun MessageItem(message: ChatMessage, onEventClick: (Int) -> Unit) {
             modifier = Modifier.widthIn(max = 300.dp)
         ) {
             Text(
-                text = message.text,
+                text = message.shownText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (message.fromUser) colors.onPrimary else colors.onSurface,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)

@@ -1,5 +1,11 @@
+// pluralStringResource eski Compose sürümlerinde "deneysel" işaretliydi; yenilerinde bu satır zararsız.
+@file:OptIn(ExperimentalComposeUiApi::class)
+
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +59,9 @@ import com.gidelim.app.data.GroupPlan
 import com.gidelim.app.data.GroupRepository
 import com.gidelim.app.data.FriendRepository
 import com.gidelim.app.data.ME
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.CircularProgressIndicator
 
 // ---------------- Gruplar listesi (alt menüdeki sekme) ----------------
 
@@ -63,6 +72,21 @@ fun GroupsScreen(
     onOpenFriends: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Gruplar ve arkadaşlar sunucudan (ilk açılışta bekleme; sonra eldeki liste görünürken yenilenir)
+    var retry by remember { mutableStateOf(0) }
+    var loadFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(retry) {
+        try {
+            GroupRepository.refresh()
+            loadFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            loadFailed = true
+        }
+        FriendRepository.refreshQuietly()
+    }
+
     val requestCount = FriendRepository.incomingRequests().size
     val friendCount = FriendRepository.friends().size
     val groups = GroupRepository.myGroups()
@@ -74,14 +98,14 @@ fun GroupsScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Gruplar", style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.nav_groups), style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        text = "Arkadaşlarınla etkinlik planla.",
+                        text = stringResource(R.string.groups_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Button(onClick = onCreateGroup) { Text("+ Yeni grup") }
+                Button(onClick = onCreateGroup) { Text(stringResource(R.string.groups_new_button)) }
             }
         }
         // Arkadaşlar satırı: kaç arkadaş var, yeni istek var mı; basınca Arkadaşlar ekranı
@@ -104,10 +128,10 @@ fun GroupsScreen(
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Arkadaşlar", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.friends_title), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = if (requestCount > 0) "$friendCount arkadaş · $requestCount yeni istek"
-                                   else "$friendCount arkadaş · ara ya da davet et",
+                            text = if (requestCount > 0) pluralStringResource(R.plurals.friend_count, friendCount, friendCount) + " · " + pluralStringResource(R.plurals.new_request_count, requestCount, requestCount)
+                                   else pluralStringResource(R.plurals.friend_count, friendCount, friendCount) + " · " + stringResource(R.string.groups_friends_hint),
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (requestCount > 0) MaterialTheme.colorScheme.tertiary
                                     else MaterialTheme.colorScheme.onSurfaceVariant
@@ -121,10 +145,12 @@ fun GroupsScreen(
                 }
             }
         }
-        if (groups.isEmpty()) {
+        if (!GroupRepository.loaded) {
+            item { if (loadFailed) ErrorView(onRetry = { retry++ }) else LoadingView() }
+        } else if (groups.isEmpty()) {
             item {
                 Text(
-                    text = "Henüz bir grubun yok. \"Yeni grup\" ile arkadaşlarını ekleyebilirsin.",
+                    text = stringResource(R.string.groups_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -152,7 +178,7 @@ fun GroupsScreen(
                         if (GroupRepository.isAdmin(group)) AdminBadge()
                     }
                     Text(
-                        text = "${group.memberIds.size} kişi · $planCount plan",
+                        text = pluralStringResource(R.plurals.people_count, group.memberIds.size, group.memberIds.size) + " · " + pluralStringResource(R.plurals.plan_count, planCount, planCount),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -172,7 +198,9 @@ fun CreateGroupScreen(
     modifier: Modifier = Modifier
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    var selected by remember { mutableStateOf(setOf<Int>()) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    val action = rememberServerAction()
+    LaunchedEffect(Unit) { FriendRepository.refreshQuietly() } // arkadaş listesi güncel olsun
 
     Column(
         modifier = modifier
@@ -181,20 +209,20 @@ fun CreateGroupScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        TextButton(onClick = onBack) { Text("← Geri", color = MaterialTheme.colorScheme.tertiary) }
-        Text("Yeni grup", style = MaterialTheme.typography.headlineSmall)
+        BackButton(onClick = onBack)
+        Text(stringResource(R.string.groups_new_title), style = MaterialTheme.typography.headlineSmall)
 
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Grup adı") },
-            placeholder = { Text("Örn: Kampüs Ekibi") },
+            label = { Text(stringResource(R.string.groups_name)) },
+            placeholder = { Text(stringResource(R.string.groups_name_hint)) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         )
 
-        Text("Arkadaşların", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.groups_your_friends), style = MaterialTheme.typography.titleMedium)
         GroupRepository.friends.forEach { friend ->
             val checked = friend.id in selected
             Row(
@@ -219,15 +247,21 @@ fun CreateGroupScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
         Button(
-            onClick = { onCreated(GroupRepository.createGroup(name, selected.sorted())) },
-            enabled = name.isNotBlank() && selected.isNotEmpty(),
+            onClick = {
+                var newId = 0
+                action.run(onSuccess = { onCreated(newId) }) {
+                    newId = GroupRepository.createGroup(name, selected.toList())
+                }
+            },
+            enabled = name.isNotBlank() && selected.isNotEmpty() && !action.busy,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Grubu oluştur")
+            if (action.busy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Text(stringResource(R.string.groups_create))
         }
         if (name.isBlank() || selected.isEmpty()) {
             Text(
-                text = "Grup adı yaz ve en az 1 arkadaş seç.",
+                text = stringResource(R.string.groups_create_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -246,13 +280,30 @@ fun GroupDetailScreen(
     onEventClick: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Açılınca grubu sunucudan yenile (yeni oylar / öneriler görünsün)
+    LaunchedEffect(groupId) { GroupRepository.refreshQuietly() }
+
     val group = GroupRepository.getGroup(groupId)
     if (group == null || ME !in group.memberIds) {
         Column(modifier = modifier.padding(16.dp)) {
-            TextButton(onClick = onBack) { Text("← Geri") }
-            Text("Grup bulunamadı.")
+            BackButton(onClick = onBack)
+            Text(stringResource(R.string.groups_not_found))
         }
         return
+    }
+
+    // Plan kartlarındaki etkinlikler telefonda yoksa sunucudan getir (gelmezse o kart görünmez)
+    val planEventIds = GroupRepository.plansFor(groupId).map { it.eventId }
+    LaunchedEffect(planEventIds) {
+        planEventIds.forEach { id ->
+            try {
+                EventRepository.loadEvent(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // internet yoksa o plan kartı gösterilmez
+            }
+        }
     }
 
     var showInfo by rememberSaveable { mutableStateOf(false) }
@@ -269,16 +320,15 @@ fun GroupDetailScreen(
     }
 
     val colors = MaterialTheme.colorScheme
-    var showEventPicker by remember { mutableStateOf(false) }
     val plans = GroupRepository.plansFor(groupId)
-    val members = group.memberIds.sortedBy { if (it == ME) -1 else it }
+    val members = group.memberIds.sortedBy { if (it == ME) 0 else 1 } // önce "Sen", sonra katılma sırası
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { TextButton(onClick = onBack) { Text("← Geri", color = colors.tertiary) } }
+        item { BackButton(onClick = onBack) }
 
         // Grup adı + dokunulabilir üye özeti
         item {
@@ -293,7 +343,7 @@ fun GroupDetailScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AvatarRow(ids = members.take(4))
                     Text(
-                        text = "${group.memberIds.size} üye · " +
+                        text = pluralStringResource(R.plurals.member_count, group.memberIds.size, group.memberIds.size) + " · " +
                             members.joinToString(", ") { GroupRepository.nameOf(it) },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
@@ -308,78 +358,30 @@ fun GroupDetailScreen(
             }
         }
 
-        // Planlar
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Planlar",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { showEventPicker = true }) {
-                    Text("+ Etkinlik öner", color = colors.tertiary)
-                }
-            }
-        }
+        // Planlar (etkinlik önerme artık etkinliğin kendi sayfasından: "Gruba öner")
+        item { Text(stringResource(R.string.groups_plans), style = MaterialTheme.typography.titleMedium) }
         if (plans.isEmpty()) {
             item {
                 Text(
-                    text = "Henüz plan yok. \"Etkinlik öner\" ile gruba bir etkinlik öner.",
+                    text = stringResource(R.string.groups_no_plans),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant
                 )
             }
         }
         items(plans, key = { it.id }) { plan ->
-            PlanCard(plan = plan, memberCount = group.memberIds.size, onEventClick = onEventClick)
-        }
-    }
-
-    // Etkinlik seçme paneli
-    if (showEventPicker) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val alreadyPlanned = plans.map { it.eventId }.toSet()
-        val options = EventRepository.getEvents().filter { it.id !in alreadyPlanned }
-        ModalBottomSheet(onDismissRequest = { showEventPicker = false }, sheetState = sheetState) {
-            Text(
-                text = "Gruba hangi etkinliği önermek istersin?",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+            PlanCard(
+                plan = plan,
+                memberCount = group.memberIds.size,
+                onEventClick = onEventClick
             )
-            if (options.isEmpty()) {
-                Text(
-                    text = "Önerilebilecek yeni etkinlik yok; hepsi zaten bu grupta.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp)
-                )
-            }
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(options, key = { it.id }) { event ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                GroupRepository.proposeEvent(groupId, event.id)
-                                showEventPicker = false
-                            }
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                    ) {
-                        Text(event.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "${shortDate(event.date)} · ${event.time} · ${event.district}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
-                    }
-                }
-            }
         }
     }
 }
 
 // ---------------- Grup bilgisi: üyeler + yönetim ----------------
-// Yönetici: kişi ekler, çıkarır, grubu siler. Diğer üyeler: sadece gruptan ayrılır.
+// Yönetici: kişi ekler, çıkarır, grubu siler. Herkes gruptan ayrılabilir
+// (yönetici ayrılırsa yönetim en eski üyeye geçer).
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -393,31 +395,33 @@ private fun GroupInfoScreen(
     val isAdmin = GroupRepository.isAdmin(group)
     val colors = MaterialTheme.colorScheme
     var showAddMembers by remember { mutableStateOf(false) }
-    var memberToRemove by remember { mutableStateOf<Int?>(null) }
-    var confirmDeleteOrLeave by remember { mutableStateOf(false) }
+    var memberToRemove by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val action = rememberServerAction()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { TextButton(onClick = onBack) { Text("← Geri", color = colors.tertiary) } }
+        item { BackButton(onClick = onBack) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Grup bilgisi", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                Text(stringResource(R.string.groups_info), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                 Text(group.name, style = MaterialTheme.typography.headlineSmall)
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "${group.memberIds.size} üye",
+                    text = pluralStringResource(R.plurals.member_count, group.memberIds.size, group.memberIds.size),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
                 if (isAdmin) {
                     TextButton(onClick = { showAddMembers = true }) {
-                        Text("+ Kişi ekle", color = colors.tertiary)
+                        Text(stringResource(R.string.groups_add_people), color = colors.tertiary)
                     }
                 }
             }
@@ -430,7 +434,7 @@ private fun GroupInfoScreen(
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     // Yönetici en üstte
-                    group.memberIds.sortedBy { if (it == group.adminId) -1 else it }.forEach { id ->
+                    group.memberIds.sortedBy { if (it == group.adminId) 0 else 1 }.forEach { id ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -449,7 +453,7 @@ private fun GroupInfoScreen(
                             // Sadece yönetici, kendisi dışındakileri çıkarabilir
                             if (isAdmin && id != group.adminId) {
                                 TextButton(onClick = { memberToRemove = id }) {
-                                    Text("Çıkar", color = colors.error)
+                                    Text(stringResource(R.string.common_remove), color = colors.error)
                                 }
                             }
                         }
@@ -458,11 +462,15 @@ private fun GroupInfoScreen(
             }
         }
         item {
-            TextButton(
-                onClick = { confirmDeleteOrLeave = true },
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                Text(if (isAdmin) "Grubu sil" else "Gruptan ayrıl", color = colors.error)
+            Column(modifier = Modifier.padding(top = 8.dp)) {
+                TextButton(onClick = { confirmLeave = true }) {
+                    Text(stringResource(R.string.groups_leave), color = colors.error)
+                }
+                if (isAdmin) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text(stringResource(R.string.groups_delete), color = colors.error)
+                    }
+                }
             }
         }
     }
@@ -471,35 +479,45 @@ private fun GroupInfoScreen(
     memberToRemove?.let { id ->
         AlertDialog(
             onDismissRequest = { memberToRemove = null },
-            title = { Text("Üyeyi çıkar") },
-            text = { Text("${GroupRepository.nameOf(id)} gruptan çıkarılsın mı?") },
+            title = { Text(stringResource(R.string.groups_remove_member)) },
+            text = { Text(stringResource(R.string.groups_remove_member_q, GroupRepository.nameOf(id))) },
             confirmButton = {
-                TextButton(onClick = {
-                    GroupRepository.removeMember(groupId, id)
-                    memberToRemove = null
-                }) { Text("Çıkar", color = colors.error) }
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { memberToRemove = null }) { GroupRepository.removeMember(groupId, id) }
+                }) { Text(stringResource(R.string.common_remove), color = colors.error) }
             },
-            dismissButton = { TextButton(onClick = { memberToRemove = null }) { Text("Vazgeç") } }
+            dismissButton = { TextButton(onClick = { memberToRemove = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
-    if (confirmDeleteOrLeave) {
+    if (confirmDelete) {
         AlertDialog(
-            onDismissRequest = { confirmDeleteOrLeave = false },
-            title = { Text(if (isAdmin) "Grubu sil" else "Gruptan ayrıl") },
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.groups_delete)) },
+            text = { Text(stringResource(R.string.groups_delete_q, group.name)) },
+            confirmButton = {
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { confirmDelete = false; onLeftGroup() }) { GroupRepository.deleteGroup(groupId) }
+                }) { Text(stringResource(R.string.common_delete), color = colors.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text(stringResource(R.string.groups_leave)) },
             text = {
                 Text(
-                    if (isAdmin) "\"${group.name}\" grubu ve içindeki tüm planlar silinsin mi? Bu işlem geri alınamaz."
-                    else "\"${group.name}\" grubundan ayrılmak istediğine emin misin?"
+                    if (isAdmin) stringResource(R.string.groups_leave_admin_q, group.name)
+                    else stringResource(R.string.groups_leave_q, group.name)
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (isAdmin) GroupRepository.deleteGroup(groupId) else GroupRepository.leaveGroup(groupId)
-                    confirmDeleteOrLeave = false
-                    onLeftGroup()
-                }) { Text(if (isAdmin) "Sil" else "Ayrıl", color = colors.error) }
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { confirmLeave = false; onLeftGroup() }) { GroupRepository.leaveGroup(groupId) }
+                }) { Text(stringResource(R.string.groups_leave_short), color = colors.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteOrLeave = false }) { Text("Vazgeç") } }
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
 
@@ -507,16 +525,16 @@ private fun GroupInfoScreen(
     if (showAddMembers) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val candidates = GroupRepository.friends.filter { it.id !in group.memberIds }
-        var picked by remember { mutableStateOf(setOf<Int>()) }
+        var picked by remember { mutableStateOf(setOf<String>()) }
         ModalBottomSheet(onDismissRequest = { showAddMembers = false }, sheetState = sheetState) {
             Column(
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Gruba kimi eklemek istersin?", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.groups_add_who), style = MaterialTheme.typography.titleMedium)
                 if (candidates.isEmpty()) {
                     Text(
-                        text = "Bütün arkadaşların zaten bu grupta.",
+                        text = stringResource(R.string.groups_all_in),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp)
@@ -542,25 +560,27 @@ private fun GroupInfoScreen(
                 if (candidates.isNotEmpty()) {
                     Button(
                         onClick = {
-                            GroupRepository.addMembers(groupId, picked.sorted())
-                            showAddMembers = false
+                            action.run(onSuccess = { showAddMembers = false }) { GroupRepository.addMembers(groupId, picked.toList()) }
                         },
-                        enabled = picked.isNotEmpty(),
+                        enabled = picked.isNotEmpty() && !action.busy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
-                    ) { Text(if (picked.isEmpty()) "Ekle" else "${picked.size} kişiyi ekle") }
+                    ) { Text(if (picked.isEmpty()) stringResource(R.string.common_add) else pluralStringResource(R.plurals.add_n_people, picked.size, picked.size)) }
                 }
             }
         }
     }
 }
 
-// Tek plan: etkinlik bilgisi, kimlerin geldiği, Varım / Yokum butonları.
+// Tek plan: etkinlik bilgisi, kimin önerdiği, kimlerin geldiği, Varım / Yokum butonları.
+// Öneren kişi ya da yönetici "Öneriyi kaldır" görür.
 @Composable
 private fun PlanCard(plan: GroupPlan, memberCount: Int, onEventClick: (Int) -> Unit) {
     val event = EventRepository.getEvent(plan.eventId) ?: return
     val colors = MaterialTheme.colorScheme
+    val action = rememberServerAction()
+    var confirmDelete by remember { mutableStateOf(false) }
     val myAnswer: Boolean? = when (ME) {
         in plan.going -> true
         in plan.notGoing -> false
@@ -584,16 +604,21 @@ private fun PlanCard(plan: GroupPlan, memberCount: Int, onEventClick: (Int) -> U
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant
                 )
+                Text(
+                    text = if (plan.proposedBy == ME) stringResource(R.string.plan_you_proposed) else stringResource(R.string.plan_proposed_by, GroupRepository.nameOf(plan.proposedBy)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (plan.going.isNotEmpty()) {
-                    AvatarRow(ids = plan.going.sortedBy { if (it == ME) -1 else it })
+                    AvatarRow(ids = plan.going.sortedBy { if (it == ME) 0 else 1 })
                 }
                 // "3 kişi varım · 1 kişi yokum · 1 kişi cevap vermedi"
                 val summary = buildList {
-                    add("${plan.going.size} kişi varım")
-                    if (plan.notGoing.isNotEmpty()) add("${plan.notGoing.size} kişi yokum")
-                    if (pending > 0) add("$pending kişi cevap vermedi")
+                    add(pluralStringResource(R.plurals.plan_going_n, plan.going.size, plan.going.size))
+                    if (plan.notGoing.isNotEmpty()) add(pluralStringResource(R.plurals.plan_not_going_n, plan.notGoing.size, plan.notGoing.size))
+                    if (pending > 0) add(pluralStringResource(R.plurals.plan_pending_n, pending, pending))
                 }.joinToString(" · ")
                 Text(
                     text = summary,
@@ -605,19 +630,39 @@ private fun PlanCard(plan: GroupPlan, memberCount: Int, onEventClick: (Int) -> U
             // Varım / Yokum: seçili olan dolu, diğeri çerçeveli
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 VoteButton(
-                    text = "Varım",
+                    text = stringResource(R.string.vote_yes),
                     selected = myAnswer == true,
-                    onClick = { GroupRepository.setMyVote(plan.id, going = true) },
+                    onClick = { if (myAnswer != true) action.run { GroupRepository.setMyVote(plan.id, going = true) } },
                     modifier = Modifier.weight(1f)
                 )
                 VoteButton(
-                    text = "Yokum",
+                    text = stringResource(R.string.vote_no),
                     selected = myAnswer == false,
-                    onClick = { GroupRepository.setMyVote(plan.id, going = false) },
+                    onClick = { if (myAnswer != false) action.run { GroupRepository.setMyVote(plan.id, going = false) } },
                     modifier = Modifier.weight(1f)
                 )
             }
+            if (GroupRepository.canDeletePlan(plan)) {
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.align(Alignment.End)
+                ) { Text(stringResource(R.string.plan_remove), color = colors.error) }
+            }
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.plan_remove_q)) },
+            text = { Text(stringResource(R.string.plan_remove_text, event.title)) },
+            confirmButton = {
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { confirmDelete = false }) { GroupRepository.deletePlan(plan.id) }
+                }) { Text(stringResource(R.string.common_remove), color = colors.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } }
+        )
     }
 }
 
@@ -643,7 +688,7 @@ private fun AdminBadge() {
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         Text(
-            text = "Yönetici",
+            text = stringResource(R.string.groups_admin),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -652,7 +697,7 @@ private fun AdminBadge() {
 
 // Baş harfli yuvarlak avatar
 @Composable
-private fun Avatar(id: Int) {
+private fun Avatar(id: String) {
     val colors = MaterialTheme.colorScheme
     val isMe = id == ME
     Box(
@@ -672,7 +717,7 @@ private fun Avatar(id: Int) {
 
 // Üst üste binen avatarlar
 @Composable
-private fun AvatarRow(ids: List<Int>) {
+private fun AvatarRow(ids: List<String>) {
     Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
         ids.forEach { Avatar(it) }
     }

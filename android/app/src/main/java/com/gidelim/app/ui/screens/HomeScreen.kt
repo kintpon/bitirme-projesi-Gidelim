@@ -1,10 +1,16 @@
+// pluralStringResource eski Compose sürümlerinde "deneysel" işaretliydi; yenilerinde bu satır zararsız.
+@file:OptIn(ExperimentalComposeUiApi::class)
+
 package com.gidelim.app.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +37,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +51,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,10 +71,15 @@ import com.gidelim.app.data.DistanceFilter
 import com.gidelim.app.data.Event
 import com.gidelim.app.data.EventRepository
 import com.gidelim.app.data.LocationRepository
+import com.gidelim.app.data.PRICE_MAX
 import com.gidelim.app.data.SettingsRepository
 import com.gidelim.app.ui.theme.cardPaletteFor
 import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.math.roundToInt
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 // Seçili filtreler. Ekranın dışında tutuluyor ki
 // bir etkinliğe girip geri dönünce filtreler kaybolmasın.
@@ -75,12 +89,20 @@ private object HomeFilters {
     var onlyFree by mutableStateOf(false)
     var distance by mutableStateOf(DistanceFilter.ALL)
     var query by mutableStateOf("") // arama kutusundaki metin
+    var customFrom by mutableStateOf<LocalDate?>(null) // "Tarih seç": başlangıç
+    var customTo by mutableStateOf<LocalDate?>(null)   // "Tarih seç": bitiş (tek günse başlangıçla aynı)
+    var priceMin by mutableStateOf(0)
+    var priceMax by mutableStateOf(PRICE_MAX)          // en sağda: üst sınır yok
+    var studentOnly by mutableStateOf(false)           // sadece öğrenci indirimli
+    var accessibleOnly by mutableStateOf(false)        // sadece engelli erişimine uygun
 
     // Kaç filtre aktif: butonda "Filtrele (2)" gibi göstermek için.
     val activeCount: Int
         get() = categories.size +
             (if (date != DateFilter.ALL) 1 else 0) +
             (if (onlyFree) 1 else 0) +
+            (if (priceMin > 0 || priceMax < PRICE_MAX) 1 else 0) +
+            (if (studentOnly) 1 else 0) + (if (accessibleOnly) 1 else 0) +
             (if (distance != DistanceFilter.ALL) 1 else 0)
 
     fun clear() {
@@ -88,6 +110,12 @@ private object HomeFilters {
         date = DateFilter.ALL
         onlyFree = false
         distance = DistanceFilter.ALL
+        customFrom = null
+        customTo = null
+        priceMin = 0
+        priceMax = PRICE_MAX
+        studentOnly = false
+        accessibleOnly = false
     }
 }
 
@@ -107,24 +135,73 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
     val focusManager = LocalFocusManager.current
     val searching = HomeFilters.query.isNotBlank()
 
-    // Konum izni penceresi. İzin verilirse konumu hemen al.
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        if (result.values.any { it }) LocationRepository.refresh(context)
-    }
+    // Konum ayarlama akışı (açıklama → izin ya da ilçe seçimi)
+    var showLocationSetup by remember { mutableStateOf(false) }
     // Ekran açılınca: izin zaten varsa konumu tazele.
     LaunchedEffect(Unit) { LocationRepository.refresh(context) }
     val showLocationBanner =
-        LocationRepository.userLocation == null && !LocationRepository.hasPermission(context)
+        !LocationRepository.hasLocation && !LocationRepository.hasPermission(context)
 
-    val events = EventRepository.getEvents(
-        categories = HomeFilters.categories,
-        dateFilter = HomeFilters.date,
-        onlyFree = HomeFilters.onlyFree,
-        maxKm = HomeFilters.distance.km,
-        query = HomeFilters.query
-    )
+    // ---- Sunucudan gelen veriler ----
+    var events by remember { mutableStateOf<List<Event>>(emptyList()) }
+    var pastResults by remember { mutableStateOf<List<Event>>(emptyList()) } // aramada geçmiş etkinlikler
+    var recommended by remember { mutableStateOf<List<Event>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }     // internet yok / sunucuya ulaşılamadı
+    var retry by remember { mutableIntStateOf(0) }       // "Tekrar dene"ye basınca artar, arama yeniden yapılır
+    val origin = LocationRepository.origin()
+
+    // Filtre ya da arama değişince sunucuya yeniden sor.
+    // Arama kutusuna yazarken her harfte değil, yazmayı bırakınca (0,4 sn) sorulur.
+    LaunchedEffect(
+        HomeFilters.categories, HomeFilters.date, HomeFilters.onlyFree, HomeFilters.distance,
+        HomeFilters.query, HomeFilters.customFrom, HomeFilters.customTo, HomeFilters.priceMin,
+        HomeFilters.priceMax, HomeFilters.studentOnly, HomeFilters.accessibleOnly, origin, retry
+    ) {
+        if (HomeFilters.query.isNotBlank()) delay(400)
+        loading = true
+        try {
+            events = EventRepository.search(
+                categories = HomeFilters.categories,
+                dateFilter = HomeFilters.date,
+                onlyFree = HomeFilters.onlyFree,
+                maxKm = HomeFilters.distance.km,
+                query = HomeFilters.query,
+                from = HomeFilters.customFrom,
+                to = HomeFilters.customTo,
+                minPrice = HomeFilters.priceMin,
+                maxPrice = HomeFilters.priceMax.takeIf { it < PRICE_MAX },
+                studentDiscount = HomeFilters.studentOnly,
+                accessible = HomeFilters.accessibleOnly
+            )
+            pastResults = EventRepository.searchPastEvents(HomeFilters.query)
+            failed = false
+        } catch (e: CancellationException) {
+            throw e // filtre yine değişti, bu arama yarıda bırakıldı
+        } catch (e: Exception) {
+            failed = true
+        }
+        loading = false
+    }
+
+    // "Senin için": ilgi alanları değişince ya da "Tekrar dene"de yeniden sorulur. Hata olursa bölüm gizlenir.
+    LaunchedEffect(EventRepository.getInterests(), retry) {
+        recommended = try {
+            EventRepository.getRecommendedEvents()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // Ekranda görünen kartların kaydı (VIEW) birkaç saniyede bir topluca sunucuya gider
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            EventRepository.flushViews()
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -137,7 +214,7 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Bugün ne yapsak?",
+                    text = stringResource(R.string.home_title),
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -147,7 +224,7 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                 ) {
                     Text(
-                        text = if (count > 0) "Filtrele ($count)" else "Filtrele",
+                        text = if (count > 0) stringResource(R.string.home_filter_count, count) else stringResource(R.string.home_filter),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -159,14 +236,14 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
             OutlinedTextField(
                 value = HomeFilters.query,
                 onValueChange = { HomeFilters.query = it },
-                placeholder = { Text("Etkinlik, mekân ya da semt ara") },
+                placeholder = { Text(stringResource(R.string.home_search_hint)) },
                 leadingIcon = {
                     Icon(painterResource(R.drawable.ic_search), contentDescription = null)
                 },
                 trailingIcon = {
                     if (searching) {
                         IconButton(onClick = { HomeFilters.query = "" }) {
-                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Aramayı temizle")
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.common_clear_search))
                         }
                     }
                 },
@@ -196,17 +273,17 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
         // Konum izni yoksa: küçük bilgi kutusu
         if (showLocationBanner) {
             item {
-                LocationBanner(onAllow = { permissionLauncher.launch(LocationRepository.permissions) })
+                LocationBanner(onAllow = { showLocationSetup = true })
             }
         }
 
-        // "Senin için": şimdilik ilgi alanlarına göre, ileride ML modelinden.
-        val recommended = EventRepository.getRecommendedEvents()
+        // "Senin için": sunucunun öneri fonksiyonundan (Yankı'nın modeli gelince oradan).
         if (recommended.isNotEmpty() && !searching) {
-            item { Text("Senin için", style = MaterialTheme.typography.titleMedium) }
+            item { Text(stringResource(R.string.home_for_you), style = MaterialTheme.typography.titleMedium) }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recommended, key = { it.id }) { event ->
+                        LaunchedEffect(event.id) { EventRepository.recordView(event.id) }
                         RecommendationCard(event = event, onClick = { onEventClick(event.id) })
                     }
                 }
@@ -215,26 +292,30 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
 
         item {
             Text(
-                text = if (searching) "Arama sonuçları" else "Tüm etkinlikler",
+                text = if (searching) stringResource(R.string.home_search_results) else stringResource(R.string.home_all_events),
                 style = MaterialTheme.typography.titleMedium
             )
         }
 
         // Aramada geçmiş etkinlikler de çıkar (ör. yorum yazdığın etkinlik)
-        val pastResults = EventRepository.searchPastEvents(HomeFilters.query)
-
-        if (events.isEmpty() && pastResults.isEmpty()) {
-            item { EmptyState() }
-        } else {
-            items(events, key = { it.id }) { event ->
-                EventCard(event = event, onClick = { onEventClick(event.id) })
+        when {
+            failed -> item { ErrorView(onRetry = { retry++ }) }
+            loading && events.isEmpty() -> item { LoadingView() }
+            events.isEmpty() && pastResults.isEmpty() -> item { EmptyState() }
+            else -> {
+                // Önceki sonuçlar dururken yeni arama yapılıyorsa: ince bir çizgi
+                if (loading) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                items(events, key = { it.id }) { event ->
+                    LaunchedEffect(event.id) { EventRepository.recordView(event.id) }
+                    EventCard(event = event, onClick = { onEventClick(event.id) })
+                }
             }
         }
 
         if (pastResults.isNotEmpty()) {
             item {
                 Text(
-                    text = "Geçmiş etkinlikler",
+                    text = stringResource(R.string.home_past_events),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -253,8 +334,8 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
     }
 
     if (showFilters) {
-        // skipPartiallyExpanded: panel yarım değil, içeriği kadar tam açılır;
-        // böylece alttaki "N etkinliği göster" butonu kaydırmadan görünür.
+        // skipPartiallyExpanded: panel yarım değil, içeriği kadar tam açılır.
+        // Ekrana sığmazsa panelin içi kaydırılır (FilterPanel).
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showFilters = false },
@@ -266,25 +347,33 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
             )
         }
     }
+
+    if (showLocationSetup) {
+        LocationSetup(onClose = { showLocationSetup = false })
+    }
 }
 
 // Alttan açılan paneldeki filtreler. Seçimler anında uygulanır.
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun FilterPanel(resultCount: Int, onDone: () -> Unit) {
+    var showCalendar by remember { mutableStateOf(false) }
+    var showLocationSetup by remember { mutableStateOf(false) }
+    // Küçük ekranlarda panel ekrana sığmayabilir: kaydırılabilir (alttaki butonlara inilebilsin)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Kategori: birden fazla seçilebilir. Hiçbiri seçili değilse "Tümü" seçili sayılır.
-        Text("Kategori", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.filter_category), style = MaterialTheme.typography.titleMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = HomeFilters.categories.isEmpty(),
                 onClick = { HomeFilters.categories = emptySet() },
-                label = { Text("Tümü") }
+                label = { Text(stringResource(R.string.filter_all)) }
             )
             Category.entries.forEach { category ->
                 val selected = category in HomeFilters.categories
@@ -300,21 +389,32 @@ private fun FilterPanel(resultCount: Int, onDone: () -> Unit) {
             }
         }
 
-        // Tarih: tek seçim.
-        Text("Tarih", style = MaterialTheme.typography.titleMedium)
+        // Tarih: tek seçim. "Tarih seç" kendi takvimimizi açar (tek gün ya da aralık).
+        Text(stringResource(R.string.filter_date), style = MaterialTheme.typography.titleMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DateFilter.entries.forEach { filter ->
+            DateFilter.entries.filter { it != DateFilter.CUSTOM }.forEach { filter ->
                 FilterChip(
                     selected = HomeFilters.date == filter,
                     onClick = { HomeFilters.date = filter },
                     label = { Text(filter.label) }
                 )
             }
+            val from = HomeFilters.customFrom
+            FilterChip(
+                selected = HomeFilters.date == DateFilter.CUSTOM,
+                onClick = { showCalendar = true },
+                label = {
+                    Text(
+                        if (HomeFilters.date == DateFilter.CUSTOM && from != null) rangeText(from, HomeFilters.customTo)
+                        else DateFilter.CUSTOM.label
+                    )
+                }
+            )
         }
 
         // Mesafe: sadece konum biliniyorsa seçilebilir.
-        Text("Mesafe", style = MaterialTheme.typography.titleMedium)
-        val hasLocation = LocationRepository.userLocation != null
+        Text(stringResource(R.string.filter_distance), style = MaterialTheme.typography.titleMedium)
+        val hasLocation = LocationRepository.hasLocation
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DistanceFilter.entries.forEach { filter ->
                 FilterChip(
@@ -325,16 +425,42 @@ private fun FilterPanel(resultCount: Int, onDone: () -> Unit) {
                 )
             }
         }
-        if (!hasLocation) {
+        // Hangi konumdan ölçülüyor + değiştir
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Konum izni verince kullanılabilir.",
+                text = when {
+                    LocationRepository.district != null -> stringResource(R.string.filter_location_district, LocationRepository.district?.name ?: "")
+                    hasLocation -> stringResource(R.string.filter_location_device)
+                    else -> stringResource(R.string.filter_location_none)
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
             )
+            TextButton(onClick = { showLocationSetup = true }) {
+                Text(if (hasLocation) stringResource(R.string.common_change) else stringResource(R.string.location_choose))
+            }
         }
 
-        // Fiyat
-        Text("Fiyat", style = MaterialTheme.typography.titleMedium)
+        // Fiyat: iki uçlu kaydırıcı (50 ₺ adımlarla) + "Sadece ücretsiz" kısayolu
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.filter_price), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(
+                text = if (HomeFilters.onlyFree) stringResource(R.string.price_free) else priceRangeText(HomeFilters.priceMin, HomeFilters.priceMax),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        RangeSlider(
+            value = HomeFilters.priceMin.toFloat()..HomeFilters.priceMax.toFloat(),
+            onValueChange = { range ->
+                HomeFilters.priceMin = (range.start / 50).roundToInt() * 50
+                HomeFilters.priceMax = (range.endInclusive / 50).roundToInt() * 50
+            },
+            valueRange = 0f..PRICE_MAX.toFloat(),
+            steps = PRICE_MAX / 50 - 1,
+            enabled = !HomeFilters.onlyFree
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -343,7 +469,22 @@ private fun FilterPanel(resultCount: Int, onDone: () -> Unit) {
                 checked = HomeFilters.onlyFree,
                 onCheckedChange = { HomeFilters.onlyFree = it }
             )
-            Text("Sadece ücretsiz")
+            Text(stringResource(R.string.filter_only_free))
+        }
+
+        // Öğrenci indirimi / erişilebilirlik
+        Text(stringResource(R.string.filter_other), style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = HomeFilters.studentOnly,
+                onClick = { HomeFilters.studentOnly = !HomeFilters.studentOnly },
+                label = { Text(stringResource(R.string.badge_student)) }
+            )
+            FilterChip(
+                selected = HomeFilters.accessibleOnly,
+                onClick = { HomeFilters.accessibleOnly = !HomeFilters.accessibleOnly },
+                label = { Text(stringResource(R.string.filter_accessible)) }
+            )
         }
 
         // Alt butonlar
@@ -353,10 +494,29 @@ private fun FilterPanel(resultCount: Int, onDone: () -> Unit) {
                 .padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = { HomeFilters.clear() }) { Text("Temizle") }
+            TextButton(onClick = { HomeFilters.clear() }) { Text(stringResource(R.string.common_clear)) }
             Spacer(modifier = Modifier.weight(1f))
-            Button(onClick = onDone) { Text("$resultCount etkinliği göster") }
+            Button(onClick = onDone) { Text(pluralStringResource(R.plurals.filter_show_results, resultCount, resultCount)) }
         }
+    }
+
+    // Kendi takvimimiz
+    if (showCalendar) {
+        DateRangeDialog(
+            initialFrom = HomeFilters.customFrom,
+            initialTo = HomeFilters.customTo,
+            onApply = { from, to ->
+                HomeFilters.customFrom = from
+                HomeFilters.customTo = to
+                HomeFilters.date = DateFilter.CUSTOM
+                showCalendar = false
+            },
+            onDismiss = { showCalendar = false }
+        )
+    }
+
+    if (showLocationSetup) {
+        LocationSetup(onClose = { showLocationSetup = false })
     }
 }
 
@@ -379,15 +539,15 @@ private fun LocationBanner(onAllow: () -> Unit) {
                 modifier = Modifier.padding(end = 12.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text("Yakınındakileri gör", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.location_banner_title), style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "Etkinliklerin sana uzaklığını görmek için konumunu paylaş.",
+                    text = stringResource(R.string.location_banner_text),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             TextButton(onClick = onAllow) {
-                Text("İzin ver", color = MaterialTheme.colorScheme.tertiary)
+                Text(stringResource(R.string.location_choose), color = MaterialTheme.colorScheme.tertiary)
             }
         }
     }
@@ -407,23 +567,23 @@ private fun EmptyState() {
     ) {
         Text(
             text = when {
-                query.isNotEmpty() && hasFilters -> "\"$query\" için bu filtrelerle etkinlik bulunamadı."
-                query.isNotEmpty() -> "\"$query\" için etkinlik bulunamadı."
-                else -> "Bu filtrelere uygun etkinlik yok."
+                query.isNotEmpty() && hasFilters -> stringResource(R.string.empty_query_filters, query)
+                query.isNotEmpty() -> stringResource(R.string.empty_query, query)
+                else -> stringResource(R.string.empty_filters)
             },
             style = MaterialTheme.typography.bodyLarge
         )
         Text(
-            text = "Başka bir kelime dene ya da filtreleri gevşet.",
+            text = stringResource(R.string.empty_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row {
             if (query.isNotEmpty()) {
-                TextButton(onClick = { HomeFilters.query = "" }) { Text("Aramayı temizle") }
+                TextButton(onClick = { HomeFilters.query = "" }) { Text(stringResource(R.string.common_clear_search)) }
             }
             if (hasFilters) {
-                TextButton(onClick = { HomeFilters.clear() }) { Text("Filtreleri temizle") }
+                TextButton(onClick = { HomeFilters.clear() }) { Text(stringResource(R.string.filter_clear_all)) }
             }
         }
     }
@@ -444,7 +604,7 @@ private fun AttendanceCard(event: Event, onOpen: () -> Unit, onAttended: () -> U
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "KATILDIN MI?",
+                text = stringResource(R.string.attend_question_caps),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.tertiary
@@ -463,9 +623,9 @@ private fun AttendanceCard(event: Event, onOpen: () -> Unit, onAttended: () -> U
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                Button(onClick = onAttended, modifier = Modifier.weight(1f)) { Text("Katıldım") }
+                Button(onClick = onAttended, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.attend_yes)) }
                 OutlinedButton(onClick = onMissed, modifier = Modifier.weight(1f)) {
-                    Text("Katılmadım", color = colors.onSurface)
+                    Text(stringResource(R.string.attend_no), color = colors.onSurface)
                 }
             }
         }
@@ -496,7 +656,7 @@ fun EventCard(event: Event, onClick: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = event.category.label.uppercase(TR),
+                text = upper(event.category.label),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = card.category
@@ -517,6 +677,7 @@ fun EventCard(event: Event, onClick: () -> Unit) {
                 style = MaterialTheme.typography.labelMedium,
                 color = card.muted
             )
+            EventBadges(event, color = card.muted, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -558,30 +719,3 @@ fun RecommendationCard(event: Event, onClick: () -> Unit) {
         }
     }
 }
-
-// ---- Biçimlendirme yardımcıları ----
-
-private val TR = Locale.forLanguageTag("tr")
-private val SHORT_MONTHS = listOf("Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara")
-private val LONG_MONTHS = listOf("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
-private val DAYS = listOf("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
-
-// "2026-11-29" → "Bugün", "Yarın" ya da "29 Kas"
-fun shortDate(date: String): String {
-    val d = LocalDate.parse(date)
-    val today = LocalDate.now()
-    return when (d) {
-        today -> "Bugün"
-        today.plusDays(1) -> "Yarın"
-        else -> "${d.dayOfMonth} ${SHORT_MONTHS[d.monthValue - 1]}"
-    }
-}
-
-// "2026-11-29" → "29 Kasım Pazar"
-fun longDate(date: String): String {
-    val d = LocalDate.parse(date)
-    return "${d.dayOfMonth} ${LONG_MONTHS[d.monthValue - 1]} ${DAYS[d.dayOfWeek.value - 1]}"
-}
-
-// 0 TL ise "Ücretsiz", değilse "350 ₺" gibi yazar.
-fun priceText(price: Int): String = if (price == 0) "Ücretsiz" else "$price ₺"

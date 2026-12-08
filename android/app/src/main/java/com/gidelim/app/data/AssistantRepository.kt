@@ -1,41 +1,69 @@
 package com.gidelim.app.data
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.time.LocalDate
 import java.util.Locale
 
 // Sohbetteki tek bir mesaj. eventIds: asistanın önerdiği etkinlikler (kart olarak gösterilir).
+// Asistan mesajları iki dilde tutulur (textEn); dil değişince eski mesajlar da yeni dilde görünür.
 data class ChatMessage(
     val fromUser: Boolean,
     val text: String,
-    val eventIds: List<Int> = emptyList()
-)
+    val eventIds: List<Int> = emptyList(),
+    val textEn: String? = null
+) {
+    val shownText: String get() = if (textEn != null) localized(text, textEn) else text
+}
 
 // Etkinlik asistanı.
 // ŞİMDİLİK: basit kurallarla çalışıyor (mesajdaki anahtar kelimelere bakıp filtre uyguluyor).
+// Türkçe ve İngilizce soruları anlar, cevabı uygulamanın dilinde gösterir.
 // Yankı'nın LLM modeli hazır olunca SADECE reply() fonksiyonu değişecek;
 // ekran ve mesaj listesi aynı kalacak.
 object AssistantRepository {
 
     private val TR = Locale.forLanguageTag("tr")
 
+    private fun bot(tr: String, en: String, ids: List<Int> = emptyList()) = ChatMessage(false, tr, ids, en)
+
     val messages = mutableStateListOf(
-        ChatMessage(
-            fromUser = false,
-            text = "Merhaba! Ben Gidelim asistanı. Ne yapmak istediğini yaz, sana uygun etkinlikleri bulayım. " +
-                "Örneğin: \"Bu hafta sonu ne var?\" ya da \"Yakınımdaki konserler\""
+        bot(
+            "Merhaba! Ben Gidelim asistanı. Ne yapmak istediğini yaz, sana uygun etkinlikleri bulayım. " +
+                "Örneğin: \"Bu hafta sonu ne var?\" ya da \"Yakınımdaki konserler\"",
+            "Hi! I'm the Gidelim assistant. Tell me what you'd like to do and I'll find events for you. " +
+                "For example: \"What's on this weekend?\" or \"Concerts near me\""
         )
     )
 
-    // Kullanıcının mesajını ekler ve asistanın cevabını üretir.
-    fun send(text: String) {
+    // Asistan cevap hazırlarken true (ekranda "yazıyor…" gösterilir)
+    var thinking by mutableStateOf(false)
+        private set
+
+    // Kullanıcının mesajını ekler ve asistanın cevabını üretir (etkinlikler sunucuda aranır).
+    suspend fun send(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         messages.add(ChatMessage(fromUser = true, text = clean))
-        messages.add(reply(clean))
+        thinking = true
+        val answer = try {
+            reply(clean)
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            bot(
+                "Şu an sunucuya ulaşamadım. İnternet bağlantını kontrol edip tekrar dener misin?",
+                "I couldn't reach the server. Could you check your connection and try again?"
+            )
+        } finally {
+            thinking = false
+        }
+        messages.add(answer)
     }
 
-    // Anahtar kelime → kategori
+    // Anahtar kelime → kategori. Türkçeler kelimenin içinde de aranır ("konserler"),
+    // İngilizceler kelime başında aranır ("art" "start"ın içinde sayılmasın).
     private val categoryWords = mapOf(
         Category.KONSER to listOf("konser", "müzik", "caz", "akustik"),
         Category.TIYATRO to listOf("tiyatro", "oyun", "sahne"),
@@ -45,35 +73,52 @@ object AssistantRepository {
         Category.ATOLYE to listOf("atölye", "kurs", "workshop", "öğren"),
         Category.STANDUP to listOf("stand", "komedi", "gül")
     )
+    private val categoryWordsEn = mapOf(
+        Category.KONSER to listOf("concert", "music", "gig", "jazz", "acoustic"),
+        Category.TIYATRO to listOf("theatre", "theater", "play", "stage"),
+        Category.SPOR to listOf("sport", "run", "basketball", "match", "game"),
+        Category.SERGI to listOf("exhibition", "art", "photo", "gallery", "museum"),
+        Category.FESTIVAL to listOf("festival", "food"),
+        Category.ATOLYE to listOf("workshop", "course", "class", "learn"),
+        Category.STANDUP to listOf("comedy", "standup", "stand-up")
+    )
 
-    private fun reply(question: String): ChatMessage {
+    private suspend fun reply(question: String): ChatMessage {
         // Türkçe harf farkı önemsiz: "bugun", "ucretsiz", "yakinimda" da anlaşılır
         val q = normalizeText(question)
         fun has(word: String) = normalizeText(word) in q
+        fun hasWord(word: String) = Regex("\\b" + Regex.escape(word)).containsMatchIn(q)
 
-        if (listOf("merhaba", "selam", "naber").any { q.startsWith(it) } && q.length < 15) {
-            return ChatMessage(false, "Merhaba! Bugün ne yapmak istersin? Konser, tiyatro, spor... ya da sadece \"hafta sonu ne var?\" diye sorabilirsin.")
+        if ((listOf("merhaba", "selam", "naber").any { q.startsWith(it) } ||
+                listOf("hello", "hi", "hey").any { Regex("^" + it + "\\b").containsMatchIn(q) }) && q.length < 15
+        ) {
+            return bot(
+                "Merhaba! Bugün ne yapmak istersin? Konser, tiyatro, spor... ya da sadece \"hafta sonu ne var?\" diye sorabilirsin.",
+                "Hi! What would you like to do today? Concerts, theatre, sports... or just ask \"what's on this weekend?\""
+            )
         }
 
         // 1) Kategoriler
-        val categories = categoryWords.filter { (_, words) -> words.any { has(it) } }.keys
+        val categories = Category.entries.filter { c ->
+            categoryWords.getValue(c).any { has(it) } || categoryWordsEn.getValue(c).any { hasWord(it) }
+        }.toSet()
 
         // 2) Tarih
         val today = LocalDate.now()
         var dateFilter = DateFilter.ALL
         var exactDay: LocalDate? = null
         when {
-            has("bugün") || has("bu akşam") -> exactDay = today
-            has("yarın") -> exactDay = today.plusDays(1)
-            has("hafta sonu") || has("haftasonu") -> dateFilter = DateFilter.WEEKEND
-            has("bu hafta") -> dateFilter = DateFilter.THIS_WEEK
-            has("bu ay") -> dateFilter = DateFilter.THIS_MONTH
+            has("bugün") || has("bu akşam") || hasWord("today") || hasWord("tonight") -> exactDay = today
+            has("yarın") || hasWord("tomorrow") -> exactDay = today.plusDays(1)
+            has("hafta sonu") || has("haftasonu") || hasWord("weekend") -> dateFilter = DateFilter.WEEKEND
+            has("bu hafta") || hasWord("this week") -> dateFilter = DateFilter.THIS_WEEK
+            has("bu ay") || hasWord("this month") -> dateFilter = DateFilter.THIS_MONTH
         }
 
         // 3) Ücretsiz / yakın
-        val onlyFree = has("ücretsiz") || has("bedava")
-        val nearby = has("yakın")
-        val hasLocation = LocationRepository.userLocation != null
+        val onlyFree = has("ücretsiz") || has("bedava") || hasWord("free")
+        val nearby = has("yakın") || hasWord("near") || hasWord("close by")
+        val hasLocation = LocationRepository.hasLocation
 
         val understood = categories.isNotEmpty() || dateFilter != DateFilter.ALL ||
             exactDay != null || onlyFree || nearby
@@ -82,39 +127,68 @@ object AssistantRepository {
         if (!understood) {
             val recs = EventRepository.getRecommendedEvents().take(3)
             return if (recs.isEmpty()) {
-                ChatMessage(false, "Tam anlayamadım. \"Bu hafta sonu konser\" ya da \"ücretsiz etkinlikler\" gibi sorabilirsin.")
+                bot(
+                    "Tam anlayamadım. \"Bu hafta sonu konser\" ya da \"ücretsiz etkinlikler\" gibi sorabilirsin.",
+                    "I didn't quite get that. Try something like \"concerts this weekend\" or \"free events\"."
+                )
             } else {
-                ChatMessage(false, "Tam anlayamadım ama ilgi alanlarına göre bunlar hoşuna gidebilir:", recs.map { it.id })
+                bot(
+                    "Tam anlayamadım ama ilgi alanlarına göre bunlar hoşuna gidebilir:",
+                    "I didn't quite get that, but based on your interests you might like these:",
+                    recs.map { it.id }
+                )
             }
         }
 
-        val results = EventRepository.getEvents(
+        val results = EventRepository.search(
             categories = categories,
-            dateFilter = dateFilter,
+            dateFilter = if (exactDay != null) DateFilter.CUSTOM else dateFilter,
+            from = exactDay,
+            to = exactDay,
             onlyFree = onlyFree,
             maxKm = if (nearby && hasLocation) 5.0 else null
         ).filter { exactDay == null || it.date == exactDay.toString() }
 
-        // Ne anladığını cümleye dök: "hafta sonu, ücretsiz, konser"
-        val parts = mutableListOf<String>()
+        // Ne anladığını cümleye dök: "hafta sonu, ücretsiz, konser" / "this weekend, free, concert"
+        val partsTr = mutableListOf<String>()
+        val partsEn = mutableListOf<String>()
         when {
-            exactDay == today -> parts.add("bugün")
-            exactDay != null -> parts.add("yarın")
-            dateFilter != DateFilter.ALL -> parts.add(dateFilter.label.lowercase(TR))
+            exactDay == today -> { partsTr.add("bugün"); partsEn.add("today") }
+            exactDay != null -> { partsTr.add("yarın"); partsEn.add("tomorrow") }
+            dateFilter != DateFilter.ALL -> {
+                partsTr.add(dateFilter.trLabel.lowercase(TR)); partsEn.add(dateFilter.enLabel.lowercase(Locale.ENGLISH))
+            }
         }
-        if (nearby) parts.add(if (hasLocation) "yakınında (5 km)" else "yakınında")
-        if (onlyFree) parts.add("ücretsiz")
-        if (categories.isNotEmpty()) parts.add(categories.joinToString(" ya da ") { it.label.lowercase(TR) })
-        val summary = parts.joinToString(", ")
+        if (nearby) {
+            partsTr.add(if (hasLocation) "yakınında (5 km)" else "yakınında")
+            partsEn.add(if (hasLocation) "nearby (5 km)" else "nearby")
+        }
+        if (onlyFree) { partsTr.add("ücretsiz"); partsEn.add("free") }
+        if (categories.isNotEmpty()) {
+            partsTr.add(categories.joinToString(" ya da ") { it.trLabel.lowercase(TR) })
+            partsEn.add(categories.joinToString(" or ") { it.enLabel.lowercase(Locale.ENGLISH) })
+        }
+        val sumTr = partsTr.joinToString(", ")
+        val sumEn = partsEn.joinToString(", ")
 
-        val locationNote = if (nearby && !hasLocation) " (Konum izni vermediğin için mesafeye bakamadım.)" else ""
+        val noteTr = if (nearby && !hasLocation) " (Konum izni vermediğin için mesafeye bakamadım.)" else ""
+        val noteEn = if (nearby && !hasLocation) " (I couldn't check distances because location access is off.)" else ""
 
         return if (results.isEmpty()) {
-            ChatMessage(false, "\"$summary\" için uygun etkinlik bulamadım.$locationNote Tarihi ya da türü değiştirmeyi dener misin?")
+            bot(
+                "\"$sumTr\" için uygun etkinlik bulamadım.$noteTr Tarihi ya da türü değiştirmeyi dener misin?",
+                "I couldn't find any events for \"$sumEn\".$noteEn Want to try a different date or type?"
+            )
         } else {
             val shown = results.take(3)
-            val more = if (results.size > 3) " İlk 3 tanesi:" else ""
-            ChatMessage(false, "\"$summary\" için ${results.size} etkinlik buldum.$more$locationNote", shown.map { it.id })
+            val n = results.size
+            val moreTr = if (n > 3) " İlk 3 tanesi:" else ""
+            val moreEn = if (n > 3) " Here are the first 3:" else ""
+            bot(
+                "\"$sumTr\" için $n etkinlik buldum.$moreTr$noteTr",
+                "I found $n event${if (n == 1) "" else "s"} for \"$sumEn\".$moreEn$noteEn",
+                shown.map { it.id }
+            )
         }
     }
 }

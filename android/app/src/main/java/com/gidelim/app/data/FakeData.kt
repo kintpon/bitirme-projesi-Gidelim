@@ -3,7 +3,8 @@ package com.gidelim.app.data
 import java.time.LocalDate
 
 // Backend hazır olana kadar kullanılacak örnek veriler.
-// Etkinlikler ve mekânlar uydurmadır.
+// Etkinlikler ve mekânlar uydurmadır. Öğrenci indirimi ve erişilebilirlik bilgileri de
+// uydurma; gerçeğini Tuğra veritabanına ekleyecek.
 object FakeData {
 
     // Tarihler bugüne göre hesaplanıyor (bugün + n gün),
@@ -29,7 +30,8 @@ object FakeData {
             day(0), "19:00", 280,
             "Shakespeare'in klasik komedisinin modern bir yorumu.",
             tags = listOf("klasik", "komedi"),
-            lat = 41.0429, lng = 29.0071),
+            lat = 41.0429, lng = 29.0071,
+            studentDiscount = true, accessible = true),
         Event(3, "Sarıyer Sahil Koşusu", Category.SPOR, "Sarıyer Sahili", "Sarıyer",
             day(1), "09:00", 0,
             "Her seviyeden koşucuya açık 5 km'lik sahil koşusu.",
@@ -39,17 +41,20 @@ object FakeData {
             day(3), "11:00", 0,
             "Genç fotoğrafçılardan siyah-beyaz fotoğraf sergisi.",
             tags = listOf("fotoğraf", "ücretsiz"),
-            lat = 41.0326, lng = 28.9779),
+            lat = 41.0326, lng = 28.9779,
+            studentDiscount = true, accessible = true),
         Event(5, "Kış Sokak Lezzetleri Festivali", Category.FESTIVAL, "Yeldeğirmeni Meydanı", "Kadıköy",
             day(7), "12:00", 0,
             "Yerel tezgâhlar, sokak lezzetleri ve canlı müzik.",
             tags = listOf("açıkhava", "yemek", "canlımüzik", "ücretsiz"),
-            lat = 40.9934, lng = 29.0268),
+            lat = 40.9934, lng = 29.0268,
+            accessible = true),
         Event(6, "Seramik Atölyesi: İlk Kupam", Category.ATOLYE, "Çamur Atölye", "Üsküdar",
             day(4), "14:00", 650,
             "Başlangıç seviyesinde seramik atölyesi; malzemeler dahil.",
             tags = listOf("elsanatı", "başlangıç"),
-            lat = 41.0255, lng = 29.015),
+            lat = 41.0255, lng = 29.015,
+            studentDiscount = true),
         Event(7, "Gece Yarısı Stand-up", Category.STANDUP, "Kahkaha Sahnesi", "Şişli",
             day(6), "22:00", 300,
             "Üç komedyenden yeni gösteriler.",
@@ -59,27 +64,32 @@ object FakeData {
             day(2), "21:00", 250,
             "Her pazartesi değişen konuk sanatçılarla canlı caz.",
             tags = listOf("caz", "canlımüzik"),
-            lat = 41.0359, lng = 28.985),
+            lat = 41.0359, lng = 28.985,
+            studentDiscount = true),
         Event(9, "Dijital Sanat Gecesi", Category.SERGI, "Hangar Sanat", "Beykoz",
             day(14), "18:00", 150,
             "Etkileşimli dijital enstalasyonlar ve projeksiyon gösterileri.",
             tags = listOf("dijitalsanat", "etkileşimli"),
-            lat = 41.1332, lng = 29.0981),
+            lat = 41.1332, lng = 29.0981,
+            accessible = true),
         Event(10, "Kampüs Basketbol Turnuvası", Category.SPOR, "Üniversite Spor Salonu", "Sarıyer",
             day(21), "13:00", 0,
             "Öğrenci takımları arasında 3x3 basketbol turnuvası.",
             tags = listOf("kampüs", "ücretsiz"),
-            lat = 41.1133, lng = 29.0432),
+            lat = 41.1133, lng = 29.0432,
+            accessible = true),
         Event(11, "Doğaçlama Tiyatro Gecesi", Category.TIYATRO, "Küçük Sahne", "Kadıköy",
             day(9), "20:00", 200,
             "Seyircinin önerileriyle anında kurulan sahneler.",
             tags = listOf("komedi", "doğaçlama"),
-            lat = 40.9902, lng = 29.0298),
+            lat = 40.9902, lng = 29.0298,
+            studentDiscount = true),
         Event(12, "Kodlama Atölyesi: İlk Mobil Uygulamam", Category.ATOLYE, "Teknoloji Kütüphanesi", "Maslak",
             day(28), "10:00", 0,
             "Yeni başlayanlar için uygulamalı mobil geliştirme atölyesi.",
             tags = listOf("teknoloji", "başlangıç", "ücretsiz"),
-            lat = 41.111, lng = 29.0199)
+            lat = 41.111, lng = 29.0199,
+            studentDiscount = true)
     )
 
     // Geçmiş etkinlikler: listede görünmez, sadece "Katıldın mı?" ve yorum yazmayı denemek için.
@@ -89,7 +99,8 @@ object FakeData {
             day(-3), "18:00", 0,
             "Boğaz manzarası eşliğinde açık hava akustik konseri.",
             tags = listOf("açıkhava", "canlımüzik", "ücretsiz"),
-            lat = 41.077, lng = 29.0436),
+            lat = 41.077, lng = 29.0436,
+            accessible = true),
         Event(14, "Plak ve Kitap Festivali", Category.FESTIVAL, "Moda Sahili", "Kadıköy",
             day(-6), "11:00", 0,
             "İkinci el plak ve kitap tezgâhları, yazar söyleşileri.",

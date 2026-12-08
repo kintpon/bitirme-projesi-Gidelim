@@ -1,21 +1,19 @@
 package com.gidelim.app.data
 
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-// Giriş / kayıt / çıkış.
-// ŞİMDİLİK SAHTE: e-posta ve şifre sadece biçim olarak kontrol ediliyor, doğru biçimdeki
-// her bilgiyle giriş yapılabiliyor. "Google ile devam et" de doğrudan giriş yapıyor.
-// Backend gelince (Tuğra) login/register/loginWithGoogle içi gerçek servise bağlanacak;
-// ekranlar aynı kalacak. Şifre hiçbir zaman telefona kaydedilmiyor.
+// Giriş / kayıt / çıkış / hesap silme. Sunucu: Supabase Auth (remote/SupabaseAuthApi).
+// Oturum telefonda Supabase kütüphanesi tarafından saklanır ve kendiliğinden yenilenir;
+// şifre hiçbir zaman telefona kaydedilmez.
 object AuthRepository {
 
     const val PASSWORD_MIN = 8
 
-    private var prefs: SharedPreferences? = null
+    // Hesap işlemlerinin yapıldığı yer. MainActivity uygulamada Supabase'i koyar; testlerde sahte kalır.
+    var api: AuthApi = FakeAuthApi()
 
     var isLoggedIn by mutableStateOf(false)
         private set
@@ -23,87 +21,210 @@ object AuthRepository {
     var email by mutableStateOf("")
         private set
 
-    // Uygulama açılırken bir kez çağrılır (MainActivity).
-    fun init(context: Context) {
-        if (prefs != null) return
-        val p = context.applicationContext.getSharedPreferences("gidelim", Context.MODE_PRIVATE)
-        prefs = p
-        isLoggedIn = p.getString("auth_logged_in", null) == "1"
-        email = p.getString("auth_email", null) ?: ""
+    // Oturumdaki kullanıcının sunucudaki kimliği (UUID); giriş yapılmamışsa boş.
+    // Gruplarda ve oylarda "ben" (ME) bu kimlik.
+    val userId: String
+        get() = api.currentUserId() ?: ""
+
+    // Açılışta oturumun telefonda olup olmadığına bakıldı mı? Bakılana kadar ekranda bekleme gösterilir.
+    // (Testlerde ve sahte sunucuda hemen true.)
+    var sessionChecked by mutableStateOf(true)
+        private set
+
+    // Girişten sonra profil ve ilgi alanları sunucudan alınıyor mu?
+    // Bu sırada ilgi alanı seçme ekranı yanlışlıkla açılmasın diye bekleme gösterilir.
+    var syncing by mutableStateOf(false)
+        private set
+
+    // MainActivity çağırır. Gerçek sunucuda oturum durumu gelene kadar bekle.
+    fun init(@Suppress("UNUSED_PARAMETER") context: Context) {}
+
+    fun waitForSession() {
+        sessionChecked = false
+    }
+
+    // Supabase oturum durumu değişti (açılışta, girişte, çıkışta, oturum süresi dolunca).
+    // newEmail: giriş yapılmışsa e-posta, yapılmamışsa null.
+    fun onSessionChanged(newEmail: String?) {
+        sessionChecked = true
+        if (newEmail != null) {
+            email = newEmail
+            isLoggedIn = true
+        } else if (isLoggedIn) {
+            isLoggedIn = false
+            clearLocalUserData()
+        }
     }
 
     // ---- Kontroller (hata mesajı ya da null) ----
 
     fun validateEmail(value: String): String? = when {
-        value.isBlank() -> "E-posta gerekli."
-        !Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(value.trim()) -> "Geçerli bir e-posta yaz."
+        value.isBlank() -> localized("E-posta gerekli.", "Email is required.")
+        !Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(value.trim()) -> localized("Geçerli bir e-posta yaz.", "Enter a valid email.")
         else -> null
     }
 
     fun validatePassword(value: String): String? = when {
-        value.length < PASSWORD_MIN -> "Şifre en az $PASSWORD_MIN karakter olmalı."
-        value.none { it.isLetter() } || value.none { it.isDigit() } -> "Şifrede en az bir harf ve bir rakam olmalı."
+        value.length < PASSWORD_MIN -> localized("Şifre en az $PASSWORD_MIN karakter olmalı.", "Password must be at least $PASSWORD_MIN characters.")
+        value.none { it.isLetter() } || value.none { it.isDigit() } -> localized("Şifrede en az bir harf ve bir rakam olmalı.", "Password needs at least one letter and one number.")
         else -> null
     }
 
     fun validatePasswordRepeat(password: String, repeat: String): String? =
-        if (password != repeat) "Şifreler aynı değil." else null
+        if (password != repeat) localized("Şifreler aynı değil.", "Passwords don't match.") else null
 
-    // ---- İşlemler ----
+    // Sunucu hatasını ekranda gösterilecek cümleye çevirir.
+    fun errorText(error: AuthError): String = when (error) {
+        AuthError.EMAIL_TAKEN -> localized("Bu e-posta ile zaten bir hesap var.", "An account with this email already exists.")
+        AuthError.USERNAME_TAKEN -> localized("Bu kullanıcı adı alınmış.", "This username is taken.")
+        AuthError.WRONG_CREDENTIALS -> localized("E-posta ya da şifre hatalı.", "Wrong email or password.")
+        AuthError.NETWORK -> localized("Bağlantı yok, tekrar dene.", "No connection, try again.")
+        AuthError.UNKNOWN -> localized("Bir şeyler ters gitti, tekrar dene.", "Something went wrong, try again.")
+    }
 
-    // Başarılıysa null, değilse ekranda gösterilecek hata.
-    fun login(email: String, password: String): String? {
+    private fun Throwable.toAuthError(): AuthError =
+        (this as? AuthException)?.code ?: AuthError.UNKNOWN
+
+    // ---- İşlemler (sunucuya gider; başarılıysa null, değilse ekranda gösterilecek hata) ----
+
+    suspend fun login(email: String, password: String): String? {
         validateEmail(email)?.let { return it }
-        if (password.isEmpty()) return "Şifre gerekli."
-        // TODO(backend): e-posta/şifreyi sunucuda kontrol et
+        if (password.isEmpty()) return localized("Şifre gerekli.", "Password is required.")
+        try {
+            api.signIn(email.trim(), password)
+        } catch (e: Exception) {
+            rethrowIfCancelled(e)
+            return errorText(e.toAuthError())
+        }
+        clearLocalUserData() // telefonda önceki kullanıcıdan kalanlar (fotoğraf, arkadaşlar...) silinsin
         setLoggedIn(email.trim())
+        syncProfile()
         return null
     }
 
-    // Kayıt: bilgiler geçerliyse profil oluşturulur ve giriş yapılmış olur.
-    fun register(
+    // Kayıt: bilgiler geçerliyse sunucuda hesap ve profil oluşturulur, giriş yapılmış olur.
+    suspend fun register(
         name: String,
         username: String,
         email: String,
         password: String,
         passwordRepeat: String,
-        acceptedKvkk: Boolean
+        acceptedKvkk: Boolean,
+        isStudent: Boolean = false,
+        prefersAccessible: Boolean = false
     ): String? {
         ProfileRepository.validateName(name)?.let { return it }
         ProfileRepository.validateUsername(username)?.let { return it }
         validateEmail(email)?.let { return it }
         validatePassword(password)?.let { return it }
         validatePasswordRepeat(password, passwordRepeat)?.let { return it }
-        if (!acceptedKvkk) return "Devam etmek için aydınlatma metnini okuduğunu işaretlemelisin."
-        // TODO(backend): hesabı sunucuda oluştur (kullanıcı adı / e-posta başkasında var mı?)
-        ProfileRepository.save(name, username, ProfileRepository.bio)
+        if (!acceptedKvkk) return localized("Devam etmek için aydınlatma metnini okuduğunu işaretlemelisin.", "To continue, confirm that you have read the privacy notice.")
+        try {
+            if (!api.isUsernameAvailable(username)) return errorText(AuthError.USERNAME_TAKEN)
+            api.signUp(email.trim(), password, name.trim(), username)
+        } catch (e: Exception) {
+            rethrowIfCancelled(e)
+            return errorText(e.toAuthError())
+        }
+        clearLocalUserData() // telefonda önceki kullanıcıdan kalanlar (fotoğraf, arkadaşlar...) silinsin
+        ProfileRepository.save(name, username, "")
+        // Öğrenci / erişilebilirlik tercihleri şimdilik sadece telefonda (KVKK metni de böyle diyor)
+        ProfileRepository.setPreferences(isStudent, prefersAccessible)
         setLoggedIn(email.trim())
+        syncProfile()
         return null
     }
 
-    // TODO(backend): Google hesabıyla gerçek giriş (Credential Manager + backend)
-    fun loginWithGoogle() {
-        setLoggedIn("google")
+    // Google ile giriş: Tuğra Google Cloud ayarını yapınca bağlanacak (SHA-1 gerekiyor).
+    fun loginWithGoogle(): String =
+        localized("Google ile giriş henüz hazır değil, e-posta ile devam et.", "Google sign-in isn't ready yet, continue with email.")
+
+    // Girişten sonra: sunucudaki profili ve ilgi alanlarını telefona al.
+    // Sunucuda ilgi alanı yok ama telefonda varsa (ör. eski sürümden) sunucuya gönder.
+    suspend fun syncProfile() {
+        syncing = true
+        try {
+            val remote = api.loadProfile() ?: return
+            ProfileRepository.applyRemote(remote.name, remote.username, remote.bio, remote.avatarUrl, remote.inviteCode)
+            val remoteInterests = remote.interests.mapNotNull { n -> Category.entries.find { it.name == n } }
+            if (remoteInterests.isNotEmpty()) {
+                EventRepository.setInterests(remoteInterests)
+                val remoteSubs = SubInterest.fromTags(remote.interestTags, remoteInterests)
+                if (remoteSubs.isNotEmpty()) {
+                    EventRepository.setSubInterests(remoteSubs)
+                } else if (EventRepository.getSubInterests().isNotEmpty()) {
+                    // Türler önceki sürümde sadece telefonda tutuluyordu: sunucuya gönder
+                    api.saveInterests(remoteInterests.map { it.name }, EventRepository.getSubInterests().map { it.tag })
+                }
+            } else if (EventRepository.hasInterests()) {
+                api.saveInterests(EventRepository.getInterests().map { it.name }, EventRepository.getSubInterests().map { it.tag })
+            }
+        } catch (e: Exception) {
+            rethrowIfCancelled(e) // internet yoksa telefondaki bilgilerle devam
+        } finally {
+            syncing = false
+        }
     }
 
-    // Hesabı sil: kullanıcıya ait bütün veriler silinir ve çıkış yapılır.
-    // TODO(backend): hesabı ve sunucudaki verileri de sil (gruplardan çıkar, yorumları sil)
-    fun deleteAccount() {
+    // İlgi alanlarını ve türlerini kaydet: telefonda hemen, sunucuda arka planda
+    // (internet yoksa sonraki girişte gider).
+    suspend fun saveInterests(selected: Set<Category>, subs: Collection<SubInterest> = EventRepository.getSubInterests()) {
+        EventRepository.setInterests(selected)
+        EventRepository.setSubInterests(subs)
+        try {
+            api.saveInterests(EventRepository.getInterests().map { it.name }, EventRepository.getSubInterests().map { it.tag })
+        } catch (e: Exception) {
+            rethrowIfCancelled(e)
+        }
+    }
+
+    // Hesabı sil: sunucudaki hesap ve bütün veriler silinir, sonra çıkış yapılır.
+    // Başarılıysa null, değilse hata mesajı (o zaman hiçbir şey silinmez).
+    suspend fun deleteAccount(): String? {
+        try {
+            api.deleteAccount()
+        } catch (e: Exception) {
+            rethrowIfCancelled(e)
+            return errorText(e.toAuthError())
+        }
+        try {
+            api.signOut()
+        } catch (e: Exception) {
+            rethrowIfCancelled(e)
+        }
+        ProfileRepository.reset()
+        SettingsRepository.resetIntro()
+        LocationRepository.clearDistrict()
+        isLoggedIn = false
+        clearLocalUserData()
+        return null
+    }
+
+    suspend fun logout() {
+        try {
+            api.signOut()
+        } catch (e: Exception) {
+            rethrowIfCancelled(e) // internet yoksa da telefonda çıkış yapılmış olsun
+        }
+        isLoggedIn = false
+        clearLocalUserData()
+    }
+
+    // Başka biri giriş yapabilir: önceki kullanıcının telefondaki bilgileri silinir.
+    private fun clearLocalUserData() {
+        email = ""
         EventRepository.clearUserData()
         ProfileRepository.reset()
-        logout()
-        email = ""
-        prefs?.edit()?.remove("auth_email")?.apply()
-    }
-
-    fun logout() {
-        isLoggedIn = false
-        prefs?.edit()?.putString("auth_logged_in", null)?.apply()
+        FriendRepository.clear()
+        GroupRepository.clear()
     }
 
     private fun setLoggedIn(newEmail: String) {
         email = newEmail
         isLoggedIn = true
-        prefs?.edit()?.putString("auth_logged_in", "1")?.putString("auth_email", newEmail)?.apply()
+    }
+
+    private fun rethrowIfCancelled(e: Exception) {
+        if (e is kotlin.coroutines.cancellation.CancellationException) throw e
     }
 }
