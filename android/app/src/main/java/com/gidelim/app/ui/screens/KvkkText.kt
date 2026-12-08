@@ -10,8 +10,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.gidelim.app.R
+import com.gidelim.app.data.SettingsRepository
 
 // KVKK aydınlatma metni (6698 sayılı Kanun m.10 ve Aydınlatma Yükümlülüğü Tebliği'ne göre).
 // Köşeli parantez [ ] içindeki yerleri ekip dolduracak.
@@ -39,7 +42,8 @@ val KVKK_SECTIONS = listOf(
         "2. Hangi verileri işliyoruz?",
         "Hesap bilgileri: ad soyad, kullanıcı adı, e-posta adresi ve şifren. Şifren açık hâliyle saklanmaz.\n" +
             "Profil bilgileri: isteğe bağlı olarak eklediğin profil fotoğrafı ve \"Hakkımda\" yazısı.\n" +
-            "Tercihler: seçtiğin ilgi alanları ve tema.\n" +
+            "Tercihler: seçtiğin ilgi alanları ve tema; isteğe bağlı olarak işaretlediğin \"Öğrenciyim\" ve " +
+            "\"Erişilebilir etkinlikleri öne çıkar\" seçenekleri; konum izni yerine seçtiğin ilçe.\n" +
             "Uygulama içi işlemler: \"Gidiyorum\" dediğin etkinlikler, \"Katıldın mı?\" cevapların, yorumların ve " +
             "puanların, grupların ve grup oyların, asistana yazdığın mesajlar.\n" +
             "Kullanım kayıtları: görüntülediğin ve tıkladığın etkinlikler."
@@ -57,9 +61,15 @@ val KVKK_SECTIONS = listOf(
             "Yetkili kurumların hukuka uygun taleplerini karşılamak için. Hukuki sebep: KVKK m.5/2-ç, hukuki yükümlülük."
     ),
     KvkkSection(
-        "4. Konum ve fotoğraflar",
-        "Konum iznini verirsen konumun yalnızca telefonunda, etkinliklere olan uzaklığı hesaplamak için kullanılır. " +
-            "Sunucularımıza gönderilmez ve kaydedilmez. İzni istediğin zaman telefonunun ayarlarından kapatabilirsin.\n" +
+        "4. Konum, tercihler ve fotoğraflar",
+        "Konum iznini verirsen konumun, etkinliklere olan uzaklığı göstermek ve \"Yakınımdakiler\" aramasını yapmak " +
+            "için kullanılır. \"Yakınımdakiler\"i seçtiğinde konumun yalnızca o arama sırasında sunucuya gönderilir; " +
+            "kaydedilmez ve saklanmaz. İzni istediğin zaman telefonunun ayarlarından kapatabilirsin. " +
+            "Konum izni vermek yerine ilçeni seçebilirsin; bu durumda konumun yerine ilçenin merkezi kullanılır.\n" +
+            "\"Öğrenciyim\" ve \"Erişilebilir etkinlikleri öne çıkar\" seçenekleri isteğe bağlıdır ve yalnızca sana " +
+            "uygun etkinlikleri öne çıkarmak için kullanılır. Senden öğrenci belgesi, engellilik durumu ya da sağlıkla " +
+            "ilgili herhangi bir bilgi istenmez; bu seçenekler yalnızca hangi etkinliklerin öne çıkmasını istediğini " +
+            "gösteren tercihlerdir. İstediğin zaman Ayarlar'dan değiştirebilirsin.\n" +
             "Profil fotoğrafını telefonunun kendi fotoğraf seçicisiyle seçersin. Gidelim galerine erişmez, " +
             "yalnızca seçtiğin fotoğrafı alır."
     ),
@@ -95,26 +105,108 @@ val KVKK_SECTIONS = listOf(
     )
 )
 
+// İngilizce çeviri: bilgilendirme amaçlı. Hukuken geçerli olan Türkçe metindir (bu, metnin başında da yazıyor).
+const val KVKK_TITLE_EN = "Personal Data Protection Notice"
+const val KVKK_UPDATED_EN = "Last updated: [date]"
+
+val KVKK_SECTIONS_EN = listOf(
+    KvkkSection(
+        "",
+        "This English version is provided for information only; the Turkish text is the legally binding one. " +
+            "This notice explains, under Article 10 of the Turkish Personal Data Protection Law No. 6698 (KVKK), " +
+            "how your personal data is processed when you use the Gidelim app."
+    ),
+    KvkkSection(
+        "1. Data controller",
+        "Gidelim is being developed as a graduation project at the İstinye University Department of Computer " +
+            "Engineering. The data controller is the project team: [team members' names]. Contact: [contact email address]."
+    ),
+    KvkkSection(
+        "2. What data do we process?",
+        "Account information: full name, username, email address and password. Your password is never stored in plain text.\n" +
+            "Profile information: the profile photo and \"About me\" text you optionally add.\n" +
+            "Preferences: the interests and theme you choose; the optional \"I'm a student\" and " +
+            "\"Show accessible events first\" options you tick; the district you pick instead of sharing your location.\n" +
+            "In-app activity: events you marked \"I'm going\", your \"Did you go?\" answers, your reviews and " +
+            "ratings, your groups and group votes, and the messages you write to the assistant.\n" +
+            "Usage records: the events you view and tap."
+    ),
+    KvkkSection(
+        "3. For what purpose and on what legal basis?",
+        "To create your account, let you log in and provide the app's features (event list, groups, reviews, " +
+            "assistant). Legal basis: KVKK Art. 5/2-c, processing directly related to the formation or performance of a contract.\n" +
+            "To recommend events based on your interests and usage (the \"For you\" section). Legal basis: KVKK Art. 5/2-c.\n" +
+            "To improve the recommendation system. Usage records are used separately from information that directly " +
+            "identifies you, such as your name and email. Legal basis: KVKK Art. 5/2-f, legitimate interest.\n" +
+            "To keep the app secure and fix errors. Legal basis: KVKK Art. 5/2-f.\n" +
+            "To respond to lawful requests from authorised institutions. Legal basis: KVKK Art. 5/2-ç, legal obligation."
+    ),
+    KvkkSection(
+        "4. Location, preferences and photos",
+        "If you allow location access, your location is used to show how far events are and to run the \"Nearby\" " +
+            "search. When you choose \"Nearby\", your location is sent to the server only for that search; it is not " +
+            "recorded or stored. You can turn this permission off at any time in your phone's settings. Instead of " +
+            "allowing location access you can pick your district; the centre of that district is then used instead of your location.\n" +
+            "The \"I'm a student\" and \"Show accessible events first\" options are optional and are used only to " +
+            "highlight events that suit you. You are not asked for a student certificate, a disability status or any " +
+            "health information; these options only indicate which events you would like to see first. You can " +
+            "change them at any time in Settings.\n" +
+            "You choose your profile photo with your phone's own photo picker. Gidelim does not access your gallery; " +
+            "it only receives the photo you select."
+    ),
+    KvkkSection(
+        "5. Who do we share your data with?",
+        "Other users: your name, username and profile photo are visible to members of the same group. Your reviews " +
+            "and ratings are visible, with your name, to users viewing the event.\n" +
+            "Service providers: your data is hosted by [service provider name], which provides the app's server and " +
+            "database. [If the servers are abroad: this transfer is made under KVKK Art. 9 by signing the standard " +
+            "contract published by the Board.]\n" +
+            "[If the assistant uses an external language model service: messages you write to the assistant are sent " +
+            "to [service name] to generate replies.]\n" +
+            "Authorised public institutions: only when legally required.\n" +
+            "Your data is not shared with third parties for advertising or marketing."
+    ),
+    KvkkSection(
+        "6. How do we collect your data?",
+        "Through the forms in the app (sign-up, profile, review), through records created automatically while you " +
+            "use the app, and, if you sign in with Google, through the name and email address Google sends us; " +
+            "electronically, by automated and partly automated means."
+    ),
+    KvkkSection(
+        "7. How long do we keep it?",
+        "For as long as your account is open. When you delete your account, your data is deleted or anonymised within [period]."
+    ),
+    KvkkSection(
+        "8. Your rights",
+        "Under KVKK Art. 11 you have the right to learn whether your data is processed, request information, ask for " +
+            "it to be corrected or deleted, learn who it has been shared with, object to a result against you that " +
+            "arises solely from automated analysis, and claim compensation if you have suffered damage. You can write " +
+            "to [contact email address] to use these rights. Your request will be answered free of charge within 30 days at the latest."
+    )
+)
+
 // Aydınlatma metni penceresi (Kayıt ekranı ve Ayarlar'dan açılır). Uzun olduğu için kaydırılabilir.
 @Composable
 fun KvkkDialog(onClose: () -> Unit) {
+    val english = SettingsRepository.uiEnglish
+    val sections = if (english) KVKK_SECTIONS_EN else KVKK_SECTIONS
     AlertDialog(
         onDismissRequest = onClose,
-        confirmButton = { TextButton(onClick = onClose) { Text("Kapat") } },
-        title = { Text(KVKK_TITLE) },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.common_close)) } },
+        title = { Text(if (english) KVKK_TITLE_EN else KVKK_TITLE) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                KVKK_SECTIONS.forEach { section ->
+                sections.forEach { section ->
                     if (section.title.isNotEmpty()) {
                         Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
                     Text(section.body, style = MaterialTheme.typography.bodyMedium)
                 }
                 Text(
-                    text = KVKK_UPDATED,
+                    text = if (english) KVKK_UPDATED_EN else KVKK_UPDATED,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

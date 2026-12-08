@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -11,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,13 +40,19 @@ import androidx.compose.ui.unit.dp
 import com.gidelim.app.R
 import com.gidelim.app.data.ProfileRepository
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 // Profili düzenle: fotoğraf, ad, kullanıcı adı, hakkımda.
-// Değişiklikler "Kaydet"e basınca uygulanır; geri dönülürse hiçbir şey değişmez.
+// Değişiklikler "Kaydet"e basınca sunucuya kaydedilir; geri dönülürse hiçbir şey değişmez.
 @Composable
 fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) } // sunucu hatası (ör. kullanıcı adı alınmış)
+    val photoOpenError = stringResource(R.string.photo_open_error)
+    val photoSaveError = stringResource(R.string.photo_save_error)
 
     var name by rememberSaveable { mutableStateOf(ProfileRepository.name) }
     var username by rememberSaveable { mutableStateOf(ProfileRepository.username) }
@@ -64,13 +74,15 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         removePhoto -> null
         else -> savedPhoto
     }
+    // Telefonda dosya yoksa sunucudaki fotoğraf (başka telefonda seçilmiş olabilir)
+    val shownUrl = if (pickedPhoto != null || removePhoto) null else ProfileRepository.photoUrl
 
     // Android'in kendi fotoğraf seçicisi (izin istemez)
     // Seçilince kırpma ekranı açılır.
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             cropSource = decodePhoto(context, uri, CROP_SOURCE_SIZE)
-            photoError = if (cropSource == null) "Bu fotoğraf açılamadı. Başka bir fotoğraf dene." else null
+            photoError = if (cropSource == null) photoOpenError else null
         }
     }
 
@@ -101,9 +113,9 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.ic_back), contentDescription = "Geri", tint = colors.onSurface)
+                Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.common_back), tint = colors.onSurface)
             }
-            Text("Profili düzenle", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.profile_edit), style = MaterialTheme.typography.headlineSmall)
         }
 
         // Fotoğraf
@@ -113,6 +125,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         ) {
             ProfileAvatar(
                 photo = shownPhoto,
+                url = shownUrl,
                 name = name.ifBlank { ProfileRepository.name },
                 size = 104.dp,
                 textStyle = MaterialTheme.typography.headlineMedium
@@ -121,14 +134,14 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 TextButton(onClick = {
                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }) {
-                    Text("Fotoğrafı değiştir", color = colors.tertiary)
+                    Text(stringResource(R.string.photo_change), color = colors.tertiary)
                 }
-                if (shownPhoto != null) {
+                if (shownPhoto != null || shownUrl != null) {
                     TextButton(onClick = {
                         croppedPhoto = null
                         removePhoto = true
                     }) {
-                        Text("Kaldır", color = colors.onSurfaceVariant)
+                        Text(stringResource(R.string.common_remove), color = colors.onSurfaceVariant)
                     }
                 }
             }
@@ -143,7 +156,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
             // Gizlilik notu: sistem fotoğraf seçicisi kullanıldığı için galeriye erişilmiyor
             Text(
-                text = "Gidelim galerine erişmez. Sadece seçtiğin fotoğrafı alır.",
+                text = stringResource(R.string.photo_privacy),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -153,7 +166,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(ProfileRepository.NAME_MAX) },
-            label = { Text("Ad") },
+            label = { Text(stringResource(R.string.field_name_short)) },
             singleLine = true,
             isError = nameError != null,
             supportingText = { nameError?.let { Text(it) } },
@@ -164,7 +177,7 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             value = username,
             // Kullanıcı adı: küçük harf, boşluksuz
             onValueChange = { username = it.lowercase(Locale.ROOT).replace(" ", "").take(20) },
-            label = { Text("Kullanıcı adı") },
+            label = { Text(stringResource(R.string.field_username)) },
             prefix = { Text("@") },
             singleLine = true,
             isError = usernameError != null,
@@ -175,35 +188,47 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = bio,
             onValueChange = { bio = it.take(ProfileRepository.BIO_MAX) },
-            label = { Text("Hakkımda") },
+            label = { Text(stringResource(R.string.field_bio)) },
             minLines = 3,
             supportingText = { Text("${bio.length}/${ProfileRepository.BIO_MAX}") },
             modifier = Modifier.fillMaxWidth()
         )
 
+        saveError?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.error)
+        }
+
         Button(
             onClick = {
-                // 1) Fotoğraf: yeni kırpılan varsa kaydet, "Kaldır" denmişse sil
-                val photo = croppedPhoto
-                var photoSaved = true
-                if (photo != null) {
-                    val path = saveProfilePhoto(context, photo)
-                    if (path != null) ProfileRepository.setPhoto(path) else photoSaved = false
-                } else if (removePhoto) {
-                    deleteProfilePhoto(context)
-                    ProfileRepository.setPhoto(null)
-                }
-                // 2) Fotoğraf kaydedilemediyse ekranda kal ve söyle; yoksa bilgileri kaydedip çık
-                if (!photoSaved) {
-                    photoError = "Fotoğraf kaydedilemedi. Tekrar dene."
-                } else if (ProfileRepository.save(name, username, bio)) {
-                    onBack()
+                scope.launch {
+                    saving = true
+                    saveError = null
+                    // 1) Fotoğraf: yeni kırpılan varsa sunucuya yükle (sonra telefona da kaydet),
+                    //    "Kaldır" denmişse sunucudan ve telefondan sil
+                    val photo = croppedPhoto
+                    var error: String? = null
+                    if (photo != null) {
+                        error = ProfileRepository.uploadPhoto(photoJpegBytes(photo))
+                        if (error == null) {
+                            val path = saveProfilePhoto(context, photo)
+                            if (path != null) ProfileRepository.setPhoto(path) else photoError = photoSaveError
+                            croppedPhoto = null // tekrar "Kaydet"te yeniden yüklenmesin
+                        }
+                    } else if (removePhoto) {
+                        error = ProfileRepository.removePhoto()
+                        if (error == null) removePhoto = false
+                    }
+                    // 2) Ad, kullanıcı adı, hakkımda
+                    if (error == null) error = ProfileRepository.update(name, username, bio)
+                    saving = false
+                    if (error == null) onBack() else saveError = error
                 }
             },
-            enabled = canSave,
+            enabled = canSave && !saving,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Kaydet")
+            if (saving) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Text(stringResource(R.string.common_save))
         }
     }
 }

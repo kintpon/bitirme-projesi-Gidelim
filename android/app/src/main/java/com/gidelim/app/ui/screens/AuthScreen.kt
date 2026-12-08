@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,12 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,6 +29,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +46,7 @@ import com.gidelim.app.R
 import com.gidelim.app.data.AuthRepository
 import com.gidelim.app.data.ProfileRepository
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 // Giriş / Kayıt ekranı. Giriş yapılmamışsa uygulama bununla açılır.
 // İki görünüm arasında alttaki bağlantıyla geçilir.
@@ -78,44 +84,53 @@ private fun LoginForm(onGoToRegister: () -> Unit) {
     var password by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var showForgot by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) } // sunucudan cevap bekleniyor
 
-    Text("Hoş geldin, giriş yap", style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.login_title), style = MaterialTheme.typography.titleLarge)
     Text(
-        text = "Sana uygun etkinlikleri bulmak için hesabına giriş yap.",
+        text = stringResource(R.string.login_subtitle),
         style = MaterialTheme.typography.bodyMedium,
         color = colors.onSurfaceVariant
     )
 
     EmailField(email, onChange = { email = it; error = null })
-    PasswordField(password, label = "Şifre", onChange = { password = it; error = null }, imeAction = ImeAction.Done)
+    PasswordField(password, label = stringResource(R.string.field_password), onChange = { password = it; error = null }, imeAction = ImeAction.Done)
 
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        TextButton(onClick = { showForgot = true }) { Text("Şifremi unuttum", color = colors.tertiary) }
+        TextButton(onClick = { showForgot = true }) { Text(stringResource(R.string.login_forgot), color = colors.tertiary) }
     }
 
     error?.let { ErrorText(it) }
 
     Button(
-        onClick = { error = AuthRepository.login(email, password) },
+        onClick = {
+            scope.launch {
+                busy = true
+                error = AuthRepository.login(email, password)
+                busy = false
+            }
+        },
+        enabled = !busy,
         modifier = Modifier.fillMaxWidth()
-    ) { Text("Giriş yap") }
+    ) { ButtonContent(busy, stringResource(R.string.login_button)) }
 
     OrDivider()
 
     OutlinedButton(
-        onClick = { AuthRepository.loginWithGoogle() },
+        onClick = { error = AuthRepository.loginWithGoogle() },
         modifier = Modifier.fillMaxWidth()
-    ) { Text("Google ile devam et", color = colors.onSurface) }
+    ) { Text(stringResource(R.string.auth_google), color = colors.onSurface) }
 
-    SwitchLink(text = "Hesabın yok mu?", action = "Kayıt ol", onClick = onGoToRegister)
+    SwitchLink(text = stringResource(R.string.login_no_account), action = stringResource(R.string.register_button), onClick = onGoToRegister)
 
     if (showForgot) {
         AlertDialog(
             onDismissRequest = { showForgot = false },
-            confirmButton = { TextButton(onClick = { showForgot = false }) { Text("Tamam") } },
-            title = { Text("Şifreni mi unuttun?") },
+            confirmButton = { TextButton(onClick = { showForgot = false }) { Text(stringResource(R.string.common_ok)) } },
+            title = { Text(stringResource(R.string.forgot_title)) },
             text = {
-                Text("E-posta adresine şifre sıfırlama bağlantısı gönderilecek. Bu özellik sunucu bağlanınca çalışacak.")
+                Text(stringResource(R.string.forgot_text))
             }
         )
     }
@@ -132,19 +147,23 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
     var password by rememberSaveable { mutableStateOf("") }
     var repeat by rememberSaveable { mutableStateOf("") }
     var kvkk by rememberSaveable { mutableStateOf(false) }
+    var student by rememberSaveable { mutableStateOf(false) }
+    var accessible by rememberSaveable { mutableStateOf(false) }
     var submitted by rememberSaveable { mutableStateOf(false) } // hatalar ilk denemeden sonra gösterilir
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var showKvkk by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) } // sunucudan cevap bekleniyor
 
     // Alan altı hata mesajları (sadece "Kayıt ol"a basıldıktan sonra)
     fun fieldError(message: String?): String? = if (submitted) message else null
 
-    Text("Hesap oluştur", style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.register_title), style = MaterialTheme.typography.titleLarge)
 
     OutlinedTextField(
         value = name,
         onValueChange = { name = it.take(ProfileRepository.NAME_MAX); error = null },
-        label = { Text("Ad Soyad") },
+        label = { Text(stringResource(R.string.field_name)) },
         singleLine = true,
         isError = fieldError(ProfileRepository.validateName(name)) != null,
         supportingText = supportText(fieldError(ProfileRepository.validateName(name))),
@@ -154,7 +173,7 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
     OutlinedTextField(
         value = username,
         onValueChange = { username = it.lowercase(Locale.ROOT).replace(" ", "").take(20); error = null },
-        label = { Text("Kullanıcı adı") },
+        label = { Text(stringResource(R.string.field_username)) },
         prefix = { Text("@") },
         singleLine = true,
         isError = fieldError(ProfileRepository.validateUsername(username)) != null,
@@ -165,17 +184,36 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
     EmailField(email, onChange = { email = it; error = null }, error = fieldError(AuthRepository.validateEmail(email)))
     PasswordField(
         password,
-        label = "Şifre",
+        label = stringResource(R.string.field_password),
         onChange = { password = it; error = null },
         error = fieldError(AuthRepository.validatePassword(password)),
-        hint = "En az ${AuthRepository.PASSWORD_MIN} karakter, harf ve rakam"
+        hint = stringResource(R.string.field_password_hint, AuthRepository.PASSWORD_MIN)
     )
     PasswordField(
         repeat,
-        label = "Şifre tekrar",
+        label = stringResource(R.string.field_password_repeat),
         onChange = { repeat = it; error = null },
         error = fieldError(AuthRepository.validatePasswordRepeat(password, repeat)),
         imeAction = ImeAction.Done
+    )
+
+    // İsteğe bağlı tercihler (sonradan Ayarlar'dan değiştirilebilir)
+    Text(
+        text = stringResource(R.string.register_prefs_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 4.dp)
+    )
+    PreferenceCheck(
+        checked = student,
+        onChange = { student = it },
+        title = stringResource(R.string.pref_student),
+        subtitle = stringResource(R.string.pref_student_desc)
+    )
+    PreferenceCheck(
+        checked = accessible,
+        onChange = { accessible = it },
+        title = stringResource(R.string.pref_accessible),
+        subtitle = stringResource(R.string.pref_accessible_desc)
     )
 
     // KVKK onayı
@@ -183,31 +221,36 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
         Checkbox(checked = kvkk, onCheckedChange = { kvkk = it; error = null })
         Text(
             // "Kabul ediyorum" değil: aydınlatma metni onaylanmaz, okunur (KVKK 2026/347 ilke kararı)
-            text = "Aydınlatma metnini okudum ve anladım.",
+            text = stringResource(R.string.register_kvkk_check),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f)
         )
     }
-    TextButton(onClick = { showKvkk = true }) { Text("Aydınlatma metnini oku", color = colors.tertiary) }
+    TextButton(onClick = { showKvkk = true }) { Text(stringResource(R.string.register_kvkk_read), color = colors.tertiary) }
 
     error?.let { ErrorText(it) }
 
     Button(
         onClick = {
             submitted = true
-            error = AuthRepository.register(name, username, email, password, repeat, kvkk)
+            scope.launch {
+                busy = true
+                error = AuthRepository.register(name, username, email, password, repeat, kvkk, student, accessible)
+                busy = false
+            }
         },
+        enabled = !busy,
         modifier = Modifier.fillMaxWidth()
-    ) { Text("Kayıt ol") }
+    ) { ButtonContent(busy, stringResource(R.string.register_button)) }
 
     OrDivider()
 
     OutlinedButton(
-        onClick = { AuthRepository.loginWithGoogle() },
+        onClick = { error = AuthRepository.loginWithGoogle() },
         modifier = Modifier.fillMaxWidth()
-    ) { Text("Google ile devam et", color = colors.onSurface) }
+    ) { Text(stringResource(R.string.auth_google), color = colors.onSurface) }
 
-    SwitchLink(text = "Zaten hesabın var mı?", action = "Giriş yap", onClick = onGoToLogin)
+    SwitchLink(text = stringResource(R.string.register_have_account), action = stringResource(R.string.login_button), onClick = onGoToLogin)
 
     if (showKvkk) {
         KvkkDialog(onClose = { showKvkk = false })
@@ -216,12 +259,26 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
 
 // ---------------- Ortak parçalar ----------------
 
+// Buton yazısı; sunucu cevabı beklenirken yerine küçük dönen gösterge
+@Composable
+private fun ButtonContent(busy: Boolean, text: String) {
+    if (busy) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(20.dp),
+            strokeWidth = 2.dp,
+            color = MaterialTheme.colorScheme.onPrimary
+        )
+    } else {
+        Text(text)
+    }
+}
+
 @Composable
 private fun EmailField(value: String, onChange: (String) -> Unit, error: String? = null) {
     OutlinedTextField(
         value = value,
         onValueChange = { onChange(it.trim()) },
-        label = { Text("E-posta") },
+        label = { Text(stringResource(R.string.field_email)) },
         singleLine = true,
         isError = error != null,
         supportingText = supportText(error),
@@ -254,7 +311,7 @@ private fun PasswordField(
             IconButton(onClick = { visible = !visible }) {
                 Icon(
                     painter = painterResource(if (visible) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
-                    contentDescription = if (visible) "Şifreyi gizle" else "Şifreyi göster"
+                    contentDescription = if (visible) stringResource(R.string.password_hide) else stringResource(R.string.password_show)
                 )
             }
         },
@@ -279,7 +336,7 @@ private fun OrDivider() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(modifier = Modifier.weight(1f), color = colors.outline)
         Text(
-            text = "ya da",
+            text = stringResource(R.string.auth_or),
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp)
@@ -308,5 +365,26 @@ private fun SwitchLink(text: String, action: String, onClick: () -> Unit) {
                 .clickable(onClick = onClick)
                 .padding(vertical = 8.dp)
         )
+    }
+}
+
+// Kayıttaki isteğe bağlı tercih satırı: kutucuk + başlık + soluk açıklama
+@Composable
+private fun PreferenceCheck(checked: Boolean, onChange: (Boolean) -> Unit, title: String, subtitle: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onChange)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

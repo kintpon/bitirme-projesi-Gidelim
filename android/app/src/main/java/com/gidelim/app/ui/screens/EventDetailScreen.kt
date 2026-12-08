@@ -1,5 +1,12 @@
+// pluralStringResource eski Compose sürümlerinde "deneysel" işaretliydi; yenilerinde bu satır zararsız.
+@file:OptIn(ExperimentalComposeUiApi::class)
+
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +55,9 @@ import com.gidelim.app.data.GroupRepository
 import com.gidelim.app.data.Review
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 
 // Etkinlik detay ekranı: üstte görsel alanı ve geri butonu, altta bilgiler,
 // en altta sabit "Gidiyorum" butonu.
@@ -59,11 +69,35 @@ fun EventDetailScreen(
     onTagClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Etkinlik telefonda yoksa (ör. bildirimden açıldı) sunucudan getir.
+    // Açılınca: tıklama kaydı (Yankı'nın modeli için) ve yorumlar sunucudan.
+    var loading by remember { mutableStateOf(EventRepository.getEvent(eventId) == null) }
+    var failed by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(eventId, retry) {
+        loading = EventRepository.getEvent(eventId) == null
+        try {
+            EventRepository.loadEvent(eventId)
+            failed = false
+            EventRepository.loadReviews(eventId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = EventRepository.getEvent(eventId) == null // etkinlik geldiyse sadece yorumlar eksik kalır
+        }
+        loading = false
+    }
+    LaunchedEffect(eventId) { EventRepository.recordClick(eventId) }
+
     val event = EventRepository.getEvent(eventId)
     if (event == null) {
         Column(modifier = modifier.padding(16.dp)) {
-            TextButton(onClick = onBack) { Text("← Geri") }
-            Text("Etkinlik bulunamadı.")
+            BackButton(onClick = onBack)
+            when {
+                loading -> LoadingView()
+                failed -> ErrorView(onRetry = { retry++ })
+                else -> Text(stringResource(R.string.event_not_found))
+            }
         }
         return
     }
@@ -71,9 +105,25 @@ fun EventDetailScreen(
     // "Gidiyorum" bilgisi EventRepository'de tutuluyor.
     val going = EventRepository.isGoing(event.id)
     var showGroupPicker by remember { mutableStateOf(false) }
-    var proposedTo by remember { mutableStateOf<String?>(null) } // "Kampüs Ekibi grubuna önerildi" mesajı için
+    var proposedTo by remember { mutableStateOf<String?>(null) } // "Kampüs Ekibi grubuna önerildi." mesajı
     var showReview by remember { mutableStateOf(false) }
+    var confirmDeleteReview by remember { mutableStateOf(false) }
     val isPast = EventRepository.isPast(event)
+
+    // "Gruba öner": tam sayfa açılır (WhatsApp'taki "ilet" ekranı gibi); geri tuşu etkinliğe döndürür
+    if (showGroupPicker) {
+        BackHandler { showGroupPicker = false }
+        ProposeToGroupScreen(
+            event = event,
+            onBack = { showGroupPicker = false },
+            onProposed = { message ->
+                proposedTo = message
+                showGroupPicker = false
+            },
+            modifier = modifier
+        )
+        return
+    }
     val colors = MaterialTheme.colorScheme
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -99,7 +149,7 @@ fun EventDetailScreen(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_back),
-                        contentDescription = "Geri",
+                        contentDescription = stringResource(R.string.common_back),
                         tint = colors.onBackground
                     )
                 }
@@ -110,7 +160,7 @@ fun EventDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = event.category.label.uppercase(Locale.forLanguageTag("tr")),
+                    text = upper(event.category.label),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.tertiary
                 )
@@ -123,11 +173,11 @@ fun EventDetailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         StarRow(rating = average, starSize = 20.dp)
                         Text(
-                            text = " " + String.format(Locale.forLanguageTag("tr"), "%.1f", average),
+                            text = " " + oneDecimal(average),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = " · ${reviews.size} yorum",
+                            text = " · " + pluralStringResource(R.plurals.review_count, reviews.size, reviews.size),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant
                         )
@@ -155,6 +205,8 @@ fun EventDetailScreen(
                     }
                 }
 
+                EventBadges(event, color = colors.onSurfaceVariant)
+
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = colors.surface,
@@ -164,9 +216,9 @@ fun EventDetailScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        InfoRow("Yer", "${event.venue}, ${event.district}")
-                        InfoRow("Tarih", "${longDate(event.date)} · ${event.time}")
-                        InfoRow("Fiyat", priceText(event.price))
+                        InfoRow(stringResource(R.string.event_place), "${event.venue}, ${event.district}")
+                        InfoRow(stringResource(R.string.filter_date), "${longDate(event.date)} · ${event.time}")
+                        InfoRow(stringResource(R.string.filter_price), priceText(event.price))
                     }
                 }
 
@@ -174,18 +226,27 @@ fun EventDetailScreen(
 
                 // Yorumlar
                 Text(
-                    text = "Yorumlar",
+                    text = stringResource(R.string.event_reviews),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 8.dp)
                 )
                 if (reviews.isEmpty()) {
                     Text(
-                        text = "Henüz yorum yok. Etkinliğe katılanlar burada yorum yapabilecek.",
+                        text = stringResource(R.string.event_no_reviews),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
                 } else {
-                    reviews.forEach { review -> ReviewItem(review) }
+                    val myReview = EventRepository.getMyReview(event.id)
+                    reviews.forEach { review ->
+                        // Kendi yorumunda "Düzenle" çıkar
+                        val mine = review == myReview
+                        ReviewItem(
+                            review,
+                            onEdit = if (mine) ({ showReview = true }) else null,
+                            onDelete = if (mine) ({ confirmDeleteReview = true }) else null
+                        )
+                    }
                 }
             }
         }
@@ -198,7 +259,7 @@ fun EventDetailScreen(
             ) {
                 when {
                     EventRepository.isPendingAttendance(event.id) -> {
-                        Text("Bu etkinliğe katıldın mı?", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.event_attend_question), style = MaterialTheme.typography.titleSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
@@ -206,24 +267,24 @@ fun EventDetailScreen(
                                     showReview = true
                                 },
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Katıldım") }
+                            ) { Text(stringResource(R.string.attend_yes)) }
                             OutlinedButton(
                                 onClick = { EventRepository.answerAttendance(event.id, false) },
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Katılmadım", color = colors.onSurface) }
+                            ) { Text(stringResource(R.string.attend_no), color = colors.onSurface) }
                         }
                     }
                     EventRepository.canReview(event.id) -> Button(
                         onClick = { showReview = true },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Yorum yaz") }
+                    ) { Text(stringResource(R.string.event_write_review)) }
                     EventRepository.hasReviewed(event.id) -> Text(
-                        text = "Yorumun eklendi, teşekkürler.",
+                        text = stringResource(R.string.event_review_added),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.tertiary
                     )
                     else -> Text(
-                        text = "Bu etkinlik sona erdi.",
+                        text = stringResource(R.string.event_ended),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
@@ -237,7 +298,7 @@ fun EventDetailScreen(
             ) {
                 proposedTo?.let {
                     Text(
-                        text = "$it grubuna önerildi.",
+                        text = it,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.tertiary
                     )
@@ -248,21 +309,21 @@ fun EventDetailScreen(
                             onClick = { EventRepository.setGoing(event.id, false) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Gidiyorsun", color = colors.onSurface)
+                            Text(stringResource(R.string.event_going_state), color = colors.onSurface)
                         }
                     } else {
                         Button(
                             onClick = { EventRepository.setGoing(event.id, true) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Gidiyorum")
+                            Text(stringResource(R.string.event_going))
                         }
                     }
                     OutlinedButton(
                         onClick = { showGroupPicker = true },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Gruba öner", color = colors.onSurface)
+                        Text(stringResource(R.string.propose_title), color = colors.onSurface)
                     }
                 }
             }
@@ -271,58 +332,13 @@ fun EventDetailScreen(
 
     // Yorum paneli
     if (showReview) {
-        ReviewSheet(event = event, onDismiss = { showReview = false })
+        // Daha önce yorum yazdıysa düzenleme olarak açılır (silme onayı aşağıda)
+        ReviewSheet(event = event, onDismiss = { showReview = false }, existing = EventRepository.getMyReview(event.id))
     }
 
-    // Grup seçme paneli
-    if (showGroupPicker) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { showGroupPicker = false }, sheetState = sheetState) {
-            Column(
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text("Hangi gruba önermek istersin?", style = MaterialTheme.typography.titleMedium)
-                if (GroupRepository.myGroups().isEmpty()) {
-                    Text(
-                        text = "Henüz grubun yok. Gruplar sekmesinden yeni grup kurabilirsin.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                }
-                GroupRepository.myGroups().forEach { group ->
-                    val already = GroupRepository.plansFor(group.id).any { it.eventId == event.id }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !already) {
-                                GroupRepository.proposeEvent(group.id, event.id)
-                                proposedTo = group.name
-                                showGroupPicker = false
-                            }
-                            .padding(vertical = 12.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(group.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = "${group.memberIds.size} kişi",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                        if (already) {
-                            Text(
-                                text = "Zaten önerildi",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
+    // Yorum silme onayı
+    if (confirmDeleteReview) {
+        DeleteReviewDialog(eventId = event.id, onClose = { confirmDeleteReview = false })
     }
 }
 
@@ -341,8 +357,9 @@ private fun InfoRow(label: String, value: String) {
 }
 
 // Tek bir yorum: baş harf dairesi, isim, yıldızlar, tarih ve metin.
+// onEdit/onDelete doluysa (kullanıcının kendi yorumu) altında "Düzenle" ve "Sil" çıkar.
 @Composable
-private fun ReviewItem(review: Review) {
+private fun ReviewItem(review: Review, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -378,7 +395,27 @@ private fun ReviewItem(review: Review) {
                     color = colors.onSurfaceVariant
                 )
             }
-            Text(review.text, style = MaterialTheme.typography.bodyMedium)
+            if (review.text.isNotBlank()) Text(review.text, style = MaterialTheme.typography.bodyMedium)
+            if (onEdit != null && onDelete != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Text(
+                        text = stringResource(R.string.common_edit),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.tertiary,
+                        modifier = Modifier
+                            .clickable(onClick = onEdit)
+                            .padding(vertical = 4.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.common_delete),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier
+                            .clickable(onClick = onDelete)
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
         }
     }
 }

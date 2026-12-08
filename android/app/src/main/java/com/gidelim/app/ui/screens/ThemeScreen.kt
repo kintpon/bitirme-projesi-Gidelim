@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,14 +59,14 @@ fun ThemeScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             IconButton(onClick = onBack) {
                 Icon(
                     painter = painterResource(R.drawable.ic_back),
-                    contentDescription = "Geri",
+                    contentDescription = stringResource(R.string.common_back),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Text("Görünüm", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.headlineSmall)
         }
         Text(
-            text = "Uygulamanın renklerini seç. İstediğin zaman değiştirebilirsin.",
+            text = stringResource(R.string.theme_subtitle),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -85,10 +86,10 @@ fun ThemeScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         AlertDialog(
             onDismissRequest = { showPremiumInfo = false },
             confirmButton = {
-                TextButton(onClick = { showPremiumInfo = false }) { Text("Tamam") }
+                TextButton(onClick = { showPremiumInfo = false }) { Text(stringResource(R.string.common_ok)) }
             },
-            title = { Text("Gidelim Premium") },
-            text = { Text("Kendi renklerinle tema oluşturma özelliği Gidelim Premium ile açılacak.") }
+            title = { Text(stringResource(R.string.premium_name)) },
+            text = { Text(stringResource(R.string.premium_text)) }
         )
     }
 }
@@ -172,15 +173,15 @@ private fun PremiumCard(onClick: () -> Unit) {
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_lock),
-                    contentDescription = "Kilitli",
+                    contentDescription = stringResource(R.string.premium_locked),
                     tint = colors.onSecondaryContainer,
                     modifier = Modifier.size(16.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Kendi temanı oluştur", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.premium_custom_theme), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "Gidelim Premium ile açılır",
+                    text = stringResource(R.string.premium_unlocks),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant
                 )
@@ -191,7 +192,7 @@ private fun PremiumCard(onClick: () -> Unit) {
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = "PREMIUM",
+                    text = stringResource(R.string.premium_badge),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onPrimary
                 )

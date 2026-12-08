@@ -15,7 +15,7 @@ class DeleteAccountTest {
 
     @Test
     fun hesapSilinince_herSeyTemizlenir() {
-        AuthRepository.login("kubra@ornek.com", "gidelim26")
+        runSync { AuthRepository.login("kubra@ornek.com", "gidelim26") }
         ProfileRepository.save("Kübra A.", "kubra", "Merhaba")
         ProfileRepository.setPhoto("/tmp/profile.jpg")
         EventRepository.setInterests(setOf(Category.KONSER))
@@ -23,7 +23,7 @@ class DeleteAccountTest {
         EventRepository.answerAttendance(14, true)
         EventRepository.addReview(14, 4, "güzeldi")
 
-        AuthRepository.deleteAccount()
+        runSync { AuthRepository.deleteAccount() }
 
         assertFalse(AuthRepository.isLoggedIn)
         assertEquals("", AuthRepository.email)

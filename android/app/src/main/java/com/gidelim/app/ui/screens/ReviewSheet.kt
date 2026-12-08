@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,17 +29,21 @@ import androidx.compose.ui.unit.dp
 import com.gidelim.app.R
 import com.gidelim.app.data.Event
 import com.gidelim.app.data.EventRepository
+import com.gidelim.app.data.Review
 
 // Puan karşılığında görünen kısa açıklama (0: henüz seçilmedi)
-private val RATING_LABELS = listOf("Yıldıza dokunarak puan ver", "Kötü", "İdare eder", "İyi", "Çok iyi", "Harika")
+private val RATING_LABELS = listOf(
+    R.string.rating_0, R.string.rating_1, R.string.rating_2, R.string.rating_3, R.string.rating_4, R.string.rating_5
+)
 
-// Yorum yazma paneli: 1-5 yıldız (zorunlu) + yorum (isteğe bağlı).
-// Gönderilince yorum etkinliğin yorumlarına eklenir ve ortalama puan güncellenir.
+// Yorum yazma / düzenleme paneli: 1-5 yıldız (zorunlu) + yorum (isteğe bağlı).
+// existing doluysa düzenleme: panel eski yorumla açılır, "Kaydet" ile güncellenir.
+// Gönderilince/kaydedilince ortalama puan da güncellenir.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReviewSheet(event: Event, onDismiss: () -> Unit) {
-    var rating by remember { mutableIntStateOf(0) }
-    var text by remember { mutableStateOf("") }
+fun ReviewSheet(event: Event, onDismiss: () -> Unit, existing: Review? = null) {
+    var rating by remember { mutableIntStateOf(existing?.rating ?: 0) }
+    var text by remember { mutableStateOf(existing?.text ?: "") }
     val colors = MaterialTheme.colorScheme
 
     ModalBottomSheet(
@@ -52,13 +57,16 @@ fun ReviewSheet(event: Event, onDismiss: () -> Unit) {
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("${event.title} nasıldı?", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = if (existing != null) stringResource(R.string.review_edit_title) else stringResource(R.string.review_new_title, event.title),
+                style = MaterialTheme.typography.titleMedium
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (i in 1..5) {
                     Icon(
                         painter = painterResource(if (i <= rating) R.drawable.ic_star else R.drawable.ic_star_border),
-                        contentDescription = "$i yıldız",
+                        contentDescription = stringResource(R.string.review_star_n, i),
                         tint = colors.primary,
                         modifier = Modifier
                             .size(40.dp)
@@ -67,7 +75,7 @@ fun ReviewSheet(event: Event, onDismiss: () -> Unit) {
                 }
             }
             Text(
-                text = RATING_LABELS[rating],
+                text = stringResource(RATING_LABELS[rating]),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant
             )
@@ -75,20 +83,21 @@ fun ReviewSheet(event: Event, onDismiss: () -> Unit) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = { Text("Neler beğendin, neler daha iyi olabilirdi? (isteğe bağlı)") },
+                placeholder = { Text(stringResource(R.string.review_hint)) },
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Button(
                 onClick = {
-                    EventRepository.addReview(event.id, rating, text)
+                    if (existing != null) EventRepository.updateReview(event.id, rating, text)
+                    else EventRepository.addReview(event.id, rating, text)
                     onDismiss()
                 },
                 enabled = rating > 0,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Gönder")
+                Text(if (existing != null) stringResource(R.string.common_save) else stringResource(R.string.common_send))
             }
         }
     }

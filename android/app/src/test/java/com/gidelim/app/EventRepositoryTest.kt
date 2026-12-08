@@ -4,6 +4,7 @@ import com.gidelim.app.data.Category
 import com.gidelim.app.data.DateFilter
 import com.gidelim.app.data.EventRepository
 import com.gidelim.app.data.FakeData
+import com.gidelim.app.data.PRICE_MAX
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -16,12 +17,16 @@ import java.time.LocalDate
 // Etkinlik listesi, filtreler, yorumlar, "Gidiyorum" ve ilgi alanları testleri.
 class EventRepositoryTest {
 
+    init {
+        preloadFakeEvents() // sahte etkinlikler sunucudan gelmiş gibi telefonda olsun
+    }
+
     private val today = LocalDate.now()
     private fun dateOf(s: String) = LocalDate.parse(s)
 
     @Test
     fun tumEtkinlikler_tariheVeSaateGoreSirali() {
-        val events = EventRepository.getEvents()
+        val events = searchSync()
         assertEquals(FakeData.events.size, events.size)
         val keys = events.map { it.date + " " + it.time }
         assertEquals(keys.sorted(), keys)
@@ -30,14 +35,14 @@ class EventRepositoryTest {
     @Test
     fun kategoriFiltresi_sadeceSecilenKategoriler() {
         val selected = setOf(Category.KONSER, Category.TIYATRO)
-        val events = EventRepository.getEvents(categories = selected)
+        val events = searchSync(categories = selected)
         assertTrue(events.isNotEmpty())
         assertTrue(events.all { it.category in selected })
     }
 
     @Test
     fun ucretsizFiltresi_sadeceUcretsizler() {
-        val events = EventRepository.getEvents(onlyFree = true)
+        val events = searchSync(onlyFree = true)
         assertTrue(events.all { it.price == 0 })
         assertEquals(FakeData.events.count { it.price == 0 }, events.size)
     }
@@ -45,7 +50,7 @@ class EventRepositoryTest {
     @Test
     fun buHafta_bugundenPazaraKadar() {
         val sunday = today.with(DayOfWeek.SUNDAY)
-        val events = EventRepository.getEvents(dateFilter = DateFilter.THIS_WEEK)
+        val events = searchSync(dateFilter = DateFilter.THIS_WEEK)
         assertTrue(events.all { !dateOf(it.date).isBefore(today) && !dateOf(it.date).isAfter(sunday) })
         // Bu aralıktaki hiçbir etkinlik dışarıda kalmamalı
         val expected = FakeData.events.count { !dateOf(it.date).isBefore(today) && !dateOf(it.date).isAfter(sunday) }
@@ -56,19 +61,19 @@ class EventRepositoryTest {
     fun haftaSonu_cumartesiPazar() {
         val sunday = today.with(DayOfWeek.SUNDAY)
         val start = if (today.dayOfWeek >= DayOfWeek.SATURDAY) today else today.with(DayOfWeek.SATURDAY)
-        val events = EventRepository.getEvents(dateFilter = DateFilter.WEEKEND)
+        val events = searchSync(dateFilter = DateFilter.WEEKEND)
         assertTrue(events.all { !dateOf(it.date).isBefore(start) && !dateOf(it.date).isAfter(sunday) })
     }
 
     @Test
     fun buAy_ayniAyVeGecmisDegil() {
-        val events = EventRepository.getEvents(dateFilter = DateFilter.THIS_MONTH)
+        val events = searchSync(dateFilter = DateFilter.THIS_MONTH)
         assertTrue(events.all { dateOf(it.date).month == today.month && !dateOf(it.date).isBefore(today) })
     }
 
     @Test
     fun filtrelerBirlikte_hepsineUyar() {
-        val events = EventRepository.getEvents(
+        val events = searchSync(
             categories = setOf(Category.SPOR), onlyFree = true, dateFilter = DateFilter.THIS_MONTH
         )
         assertTrue(events.all { it.category == Category.SPOR && it.price == 0 })
@@ -110,7 +115,7 @@ class EventRepositoryTest {
         assertTrue(EventRepository.hasInterests())
         // Kategori sırası korunur
         assertEquals(listOf(Category.KONSER, Category.TIYATRO), EventRepository.getInterests())
-        val recs = EventRepository.getRecommendedEvents()
+        val recs = runSync { EventRepository.getRecommendedEvents() }
         assertTrue(recs.size <= 5)
         assertTrue(recs.all { it.category in setOf(Category.TIYATRO, Category.KONSER) })
     }
@@ -119,26 +124,26 @@ class EventRepositoryTest {
 
     @Test
     fun arama_buyukKucukHarfFarketmez() {
-        val events = EventRepository.getEvents(query = "KADIKÖY")
+        val events = searchSync(query = "KADIKÖY")
         assertTrue(events.isNotEmpty())
         assertTrue(events.all { it.district == "Kadıköy" || "kadıköy" in it.title.lowercase() || "kadıköy" in it.venue.lowercase() })
     }
 
     @Test
     fun arama_mekanAdiylaBulur() {
-        assertEquals(listOf(8), EventRepository.getEvents(query = "mavi kulüp").map { it.id })
+        assertEquals(listOf(8), searchSync(query = "mavi kulüp").map { it.id })
     }
 
     @Test
     fun etiketArama_sadeceOEtiket() {
-        val events = EventRepository.getEvents(query = "#komedi")
+        val events = searchSync(query = "#komedi")
         assertEquals(setOf(2, 7, 11), events.map { it.id }.toSet())
-        assertTrue(EventRepository.getEvents(query = "#yokboyleetiket").isEmpty())
+        assertTrue(searchSync(query = "#yokboyleetiket").isEmpty())
     }
 
     @Test
     fun arama_filtrelerleBirlikte() {
-        val events = EventRepository.getEvents(query = "#ücretsiz", categories = setOf(Category.SPOR))
+        val events = searchSync(query = "#ücretsiz", categories = setOf(Category.SPOR))
         assertEquals(setOf(3, 10), events.map { it.id }.toSet())
     }
 
@@ -146,7 +151,7 @@ class EventRepositoryTest {
 
     @Test
     fun gecmisEtkinlikler_listedeGorunmez() {
-        val ids = EventRepository.getEvents().map { it.id }
+        val ids = searchSync().map { it.id }
         assertFalse(13 in ids || 14 in ids)
         assertNotNull(EventRepository.getEvent(13))
         assertTrue(EventRepository.isPast(EventRepository.getEvent(13)!!))
@@ -204,19 +209,94 @@ class EventRepositoryTest {
 
     @Test
     fun arama_gecmisEtkinlikleriDeBulur() {
-        assertEquals(listOf(13), EventRepository.searchPastEvents("gün batımı").map { it.id })
-        assertTrue(EventRepository.searchPastEvents("").isEmpty())
+        assertEquals(listOf(13), runSync { EventRepository.searchPastEvents("gün batımı") }.map { it.id })
+        assertTrue(runSync { EventRepository.searchPastEvents("") }.isEmpty())
         // Yaklaşan etkinlik listesine karışmaz
-        assertTrue(EventRepository.getEvents(query = "gün batımı").isEmpty())
+        assertTrue(searchSync(query = "gün batımı").isEmpty())
     }
 
     @Test
     fun arama_turkceHarfFarkiOnemsiz() {
-        assertEquals(EventRepository.getEvents(query = "ücretsiz").map { it.id },
-            EventRepository.getEvents(query = "ucretsiz").map { it.id })
-        assertTrue(EventRepository.getEvents(query = "ucretsiz").isNotEmpty())
-        assertEquals(EventRepository.getEvents(query = "#açıkhava").map { it.id },
-            EventRepository.getEvents(query = "#acikhava").map { it.id })
-        assertEquals(listOf(4), EventRepository.getEvents(query = "isik ve golge").map { it.id })
+        assertEquals(searchSync(query = "ücretsiz").map { it.id },
+            searchSync(query = "ucretsiz").map { it.id })
+        assertTrue(searchSync(query = "ucretsiz").isNotEmpty())
+        assertEquals(searchSync(query = "#açıkhava").map { it.id },
+            searchSync(query = "#acikhava").map { it.id })
+        assertEquals(listOf(4), searchSync(query = "isik ve golge").map { it.id })
+    }
+
+    @Test
+    fun yorumDuzenleme_puanVeMetinDegisir_yeniYorumEklenmez() {
+        EventRepository.clearUserData()
+        EventRepository.setGoing(14, true)
+        EventRepository.answerAttendance(14, true)
+        EventRepository.addReview(14, 2, "fena değil")
+        val count = EventRepository.getReviews(14).size
+        EventRepository.updateReview(14, 5, "  Tekrar düşündüm, harikaydı  ")
+        val mine = EventRepository.getMyReview(14)!!
+        assertEquals(5, mine.rating)
+        assertEquals("Tekrar düşündüm, harikaydı", mine.text)
+        assertEquals(count, EventRepository.getReviews(14).size)        // yorum sayısı aynı
+        assertEquals((4 + 5) / 2.0, EventRepository.getAverageRating(14)!!, 0.001) // ortalama güncellendi
+        EventRepository.updateReview(14, 0, "geçersiz")                  // geçersiz puan değiştirmez
+        assertEquals(5, EventRepository.getMyReview(14)!!.rating)
+        EventRepository.updateReview(13, 4, "yorumu yok")                // yorum yoksa bir şey olmaz
+        assertNull(EventRepository.getMyReview(13))
+    }
+
+    @Test
+    fun yorumSilme_sonraYenidenYazilabilir() {
+        EventRepository.clearUserData()
+        EventRepository.setGoing(14, true)
+        EventRepository.answerAttendance(14, true)
+        val before = EventRepository.getReviews(14).size
+        EventRepository.addReview(14, 1, "silinecek")
+        EventRepository.deleteReview(14)
+        assertNull(EventRepository.getMyReview(14))
+        assertEquals(before, EventRepository.getReviews(14).size)
+        assertEquals(4.0, EventRepository.getAverageRating(14)!!, 0.001) // sadece örnek yorum kaldı
+        assertTrue(EventRepository.canReview(14))                         // yeniden yazabilir
+        assertFalse(EventRepository.getMyReviews().any { it.eventId == 14 })
+    }
+
+    // ---- Tarih seç (tek gün / aralık) ----
+
+    @Test
+    fun tarihSec_tekGun_sadeceOGunkuEtkinlikler() {
+        val day = dateOf(FakeData.events.first().date)
+        val events = searchSync(dateFilter = DateFilter.CUSTOM, from = day, to = day)
+        assertTrue(events.isNotEmpty())
+        assertTrue(events.all { dateOf(it.date) == day })
+    }
+
+    @Test
+    fun tarihSec_aralik_uclarDahil() {
+        val from = today
+        val to = today.plusDays(7)
+        val events = searchSync(dateFilter = DateFilter.CUSTOM, from = from, to = to)
+        val expected = FakeData.events.count { val d = dateOf(it.date); !d.isBefore(from) && !d.isAfter(to) }
+        assertEquals(expected, events.size)
+    }
+
+    @Test
+    fun tarihSec_tarihYoksaHicbirSeyGostermez() {
+        assertTrue(searchSync(dateFilter = DateFilter.CUSTOM).isEmpty())
+    }
+
+    // ---- Fiyat aralığı ----
+
+    @Test
+    fun fiyatAraligi_sinirlarDahil() {
+        val events = searchSync(minPrice = 100, maxPrice = 400)
+        val expected = FakeData.events.count { it.price in 100..400 }
+        assertEquals(expected, events.size)
+        assertTrue(events.all { it.price in 100..400 })
+    }
+
+    @Test
+    fun fiyatAraligi_ustSinirYoksaPahalilarDaGelir() {
+        val events = searchSync(minPrice = 0, maxPrice = null)
+        assertEquals(FakeData.events.size, events.size)
+        assertTrue(PRICE_MAX > 0)
     }
 }

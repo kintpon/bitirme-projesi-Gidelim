@@ -14,3 +14,7 @@ fun normalizeText(text: String): String =
             else -> it
         }
     }.joinToString("")
+
+// Veri katmanındaki kısa yazılar için (kategori adı, hata mesajı gibi): uygulamanın diline göre
+// Türkçesini ya da İngilizcesini döndürür. Ekranlardaki yazılar ise res/values*/strings.xml'de.
+fun localized(tr: String, en: String): String = if (SettingsRepository.uiEnglish) en else tr

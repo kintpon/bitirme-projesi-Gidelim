@@ -1,37 +1,75 @@
 package com.gidelim.app.data
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
-// Kullanıcının kendi id'si (oylarda ve üye listelerinde "ben")
-const val ME = 0
+// Kullanıcının kendi id'si (oylarda ve üye listelerinde "ben"): oturumdaki hesabın kimliği
+val ME: String get() = AuthRepository.userId
 
-// Gruplar ve grup planları.
-// ŞİMDİLİK: bellekte tutulan gruplar (uygulama kapanınca sıfırlanır).
-// Backend gelince gruplar, üyeler ve oylar sunucuya kaydedilecek; ekranlar aynı kalacak.
+// Gruplar ve grup planları. Veriler sunucuda (remote/SupabaseGroupApi).
+// Her işlemden sonra gruplar sunucudan yeniden alınır (ekranda hep sunucudaki hâl görünür).
 //
-// Kurallar:
+// Kurallar (sunucu da aynısını uygular):
 //  - Grubu kuran kişi yöneticidir.
-//  - Sadece yönetici kişi ekler, kişi çıkarır ve grubu siler.
-//  - Diğer üyeler sadece gruptan ayrılabilir.
+//  - Sadece yönetici kişi ekler, kişi çıkarır ve grubu siler. Gruba sadece arkadaşlar eklenir.
+//  - Herkes gruptan ayrılabilir; yönetici ayrılırsa yönetim gruptaki en eski üyeye geçer,
+//    grupta kimse kalmazsa grup silinir.
 object GroupRepository {
+
+    // MainActivity uygulamada Supabase'i koyar; testlerde sahte kalır.
+    var api: GroupApi = FakeGroupApi()
+
+    private val groups = mutableStateListOf<Group>()
+    private val plans = mutableStateListOf<GroupPlan>()
+    private val names = mutableStateMapOf<String, String>()
+
+    // Gruplar en az bir kez sunucudan geldi mi? (Gelene kadar ekranda bekleme gösterilir)
+    var loaded by mutableStateOf(false)
+        private set
 
     // Gruba eklenebilecek kişiler: sadece arkadaşlar (FriendRepository)
     val friends: List<Friend>
         get() = FriendRepository.friends()
 
-    private val groups = mutableStateListOf(
-        Group(1, "Kampüs Ekibi", memberIds = listOf(ME, 1, 2, 3), adminId = ME),
-        Group(2, "Hafta Sonu Kulübü", memberIds = listOf(4, ME, 5), adminId = 4) // yöneticisi Can D.
-    )
+    // Sunucudan grupları ve planları al. İnternet yoksa hata fırlatır.
+    // Gruptan çıkmış birinin eski oyu sayılmaz (sadece şu anki üyelerin oyları gösterilir).
+    suspend fun refresh() {
+        val data = api.load()
+        val members = data.groups.associate { it.id to it.memberIds.toSet() }
+        groups.clear(); groups.addAll(data.groups)
+        plans.clear()
+        plans.addAll(data.plans.filter { it.groupId in members }.map { p ->
+            val m = members.getValue(p.groupId)
+            p.copy(going = p.going intersect m, notGoing = p.notGoing intersect m)
+        })
+        names.clear(); names.putAll(data.names)
+        loaded = true
+    }
 
-    private val plans = mutableStateListOf(
-        GroupPlan(1, groupId = 1, eventId = 8, going = setOf(1, 2), notGoing = setOf(3)),
-        GroupPlan(2, groupId = 1, eventId = 11, going = setOf(3)),
-        GroupPlan(3, groupId = 2, eventId = 5, going = setOf(4, 5, ME))
-    )
+    // Arka planda yenile; hata olursa eldeki listeyle devam
+    suspend fun refreshQuietly() {
+        try {
+            refresh()
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        }
+    }
 
-    // Arkadaşlıktan çıkarılan biri hâlâ grupta olabilir; adı tüm kullanıcılardan bulunur.
-    fun nameOf(id: Int): String = if (id == ME) "Sen" else FriendRepository.user(id)?.name ?: "?"
+    // Çıkışta / başka hesapla girişte: önceki kullanıcının grupları silinir
+    fun clear() {
+        groups.clear(); plans.clear(); names.clear()
+        loaded = false
+    }
+
+    // Arkadaşlıktan çıkarılan biri hâlâ grupta olabilir; adı sunucudan gelen üye listesinden bulunur.
+    fun nameOf(id: String?): String = when {
+        id == null -> "?"
+        id == ME -> localized("Sen", "You")
+        else -> names[id] ?: FriendRepository.user(id)?.name ?: "?"
+    }
 
     // Kullanıcının üyesi olduğu gruplar
     fun myGroups(): List<Group> = groups.filter { ME in it.memberIds }
@@ -42,70 +80,83 @@ object GroupRepository {
 
     fun plansFor(groupId: Int): List<GroupPlan> = plans.filter { it.groupId == groupId }
 
+    // "Gruba öner" ekranındaki arama: grup adında geçenler (Türkçe harf farkı önemsiz)
+    fun searchMyGroups(query: String): List<Group> {
+        val q = normalizeText(query.trim())
+        return myGroups().filter { q.isEmpty() || normalizeText(it.name).contains(q) }
+    }
+
+    fun isProposed(groupId: Int, eventId: Int): Boolean =
+        plans.any { it.groupId == groupId && it.eventId == eventId }
+
+    // ---- İşlemler (sunucuya gider; hata olursa fırlatır, ekran "yapılamadı" der) ----
+
     // Yeni grup: kuran kişi (ME) üye ve yönetici olur. Yeni grubun id'sini döndürür.
-    fun createGroup(name: String, friendIds: List<Int>): Int {
-        val id = (groups.maxOfOrNull { it.id } ?: 0) + 1
-        groups.add(Group(id, name.trim(), memberIds = listOf(ME) + friendIds, adminId = ME))
+    suspend fun createGroup(name: String, friendIds: List<String>): Int {
+        val id = api.create(name.trim(), friendIds)
+        refresh()
         return id
     }
 
     // --- Sadece yönetici ---
 
-    fun addMembers(groupId: Int, friendIds: List<Int>) {
-        val i = groups.indexOfFirst { it.id == groupId }
-        if (i < 0 || !isAdmin(groups[i])) return
-        val g = groups[i]
-        groups[i] = g.copy(memberIds = g.memberIds + friendIds.filter { it !in g.memberIds })
-    }
-
-    fun removeMember(groupId: Int, memberId: Int) {
-        val i = groups.indexOfFirst { it.id == groupId }
-        if (i < 0 || !isAdmin(groups[i]) || memberId == groups[i].adminId) return
-        groups[i] = groups[i].copy(memberIds = groups[i].memberIds - memberId)
-        removeVotes(groupId, memberId)
-    }
-
-    fun deleteGroup(groupId: Int) {
+    suspend fun addMembers(groupId: Int, friendIds: List<String>) {
         val g = getGroup(groupId) ?: return
         if (!isAdmin(g)) return
-        plans.removeAll { it.groupId == groupId }
-        groups.remove(g)
+        friendIds.filter { it !in g.memberIds }.forEach { api.addMember(groupId, it) }
+        refresh()
     }
 
-    // --- Yönetici olmayan üyeler ---
+    suspend fun removeMember(groupId: Int, memberId: String) {
+        val g = getGroup(groupId) ?: return
+        if (!isAdmin(g) || memberId == g.adminId) return
+        api.removeMember(groupId, memberId)
+        refresh()
+    }
 
-    fun leaveGroup(groupId: Int) {
-        val i = groups.indexOfFirst { it.id == groupId }
-        if (i < 0 || isAdmin(groups[i])) return // yönetici ayrılmaz, grubu siler
-        groups[i] = groups[i].copy(memberIds = groups[i].memberIds - ME)
-        removeVotes(groupId, ME)
+    suspend fun deleteGroup(groupId: Int) {
+        val g = getGroup(groupId) ?: return
+        if (!isAdmin(g)) return
+        api.delete(groupId)
+        refresh()
+    }
+
+    // --- Herkes ---
+
+    // Gruptan ayrıl. Yönetici ayrılırsa yönetim en eski üyeye geçer (sunucu yapar).
+    suspend fun leaveGroup(groupId: Int) {
+        if (getGroup(groupId) == null) return
+        api.leave(groupId)
+        refresh()
     }
 
     // --- Planlar ---
 
     // Gruba etkinlik önerir (aynı etkinlik iki kez önerilmez). Öneren otomatik "varım" sayılır.
-    fun proposeEvent(groupId: Int, eventId: Int) {
-        if (plans.any { it.groupId == groupId && it.eventId == eventId }) return
-        val id = (plans.maxOfOrNull { it.id } ?: 0) + 1
-        plans.add(GroupPlan(id, groupId, eventId, setOf(ME)))
+    suspend fun proposeEvent(groupId: Int, eventId: Int) {
+        if (isProposed(groupId, eventId)) return
+        val planId = api.suggest(groupId, eventId)
+        api.vote(planId, going = true)
+        refresh()
+    }
+
+    // Öneriyi sadece öneren kişi ya da grup yöneticisi silebilir.
+    fun canDeletePlan(plan: GroupPlan): Boolean {
+        val g = getGroup(plan.groupId) ?: return false
+        return plan.proposedBy == ME || isAdmin(g)
+    }
+
+    suspend fun deletePlan(planId: Int) {
+        val plan = plans.find { it.id == planId } ?: return
+        if (!canDeletePlan(plan)) return
+        api.deleteSuggestion(planId)
+        refresh()
     }
 
     // Kullanıcının cevabı: true = Varım, false = Yokum. Fikir istediği zaman değiştirilebilir.
-    fun setMyVote(planId: Int, going: Boolean) {
-        val i = plans.indexOfFirst { it.id == planId }
-        if (i < 0) return
-        val p = plans[i]
-        plans[i] = if (going) p.copy(going = p.going + ME, notGoing = p.notGoing - ME)
-                   else p.copy(going = p.going - ME, notGoing = p.notGoing + ME)
-    }
-
-    // Gruptan çıkan kişinin oylarını planlardan siler
-    private fun removeVotes(groupId: Int, memberId: Int) {
-        for (i in plans.indices) {
-            val p = plans[i]
-            if (p.groupId == groupId && (memberId in p.going || memberId in p.notGoing)) {
-                plans[i] = p.copy(going = p.going - memberId, notGoing = p.notGoing - memberId)
-            }
-        }
+    suspend fun setMyVote(planId: Int, going: Boolean) {
+        if (plans.none { it.id == planId }) return
+        api.vote(planId, going)
+        refresh()
     }
 }
