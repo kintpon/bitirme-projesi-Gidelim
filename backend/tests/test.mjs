@@ -35,6 +35,7 @@ for (const f of [
   "migrations/20261202000001_schema.sql",
   "migrations/20261202000002_api.sql",
   "migrations/20261202000004_notifications.sql",
+  "migrations/20261208000001_v2_filters_subinterests_group_delete.sql",
   "seed.sql",
 ]) {
   try {
@@ -398,6 +399,22 @@ await test("Varım / Yokum, oy değiştirilebilir", async () => {
   assert.equal(s.event_name, "Akustik Pazar");
 });
 await test("yönetici üye çıkarır; üye olmayan oy veremez", async () => {
+  // Öneri silme kuralları (C üye iken test edelim)
+  await as(C);
+  await fails("select delete_group_suggestion($1)", [S], /NOT_ALLOWED/); // B önerdi, A yönetici
+  await as(D);
+  await fails("select delete_group_suggestion($1)", [S], /NOT_GROUP_MEMBER/);
+  await as(C);
+  const sC = (await one("select suggest_event_to_group($1, 3) id", [G])).id;
+  await q("select delete_group_suggestion($1)", [sC]); // öneren kendi önerisini silebilir
+  assert.equal((await q("select 1 from v_group_suggestions where id = $1", [sC])).length, 0);
+  await as(B);
+  const sB2 = (await one("select suggest_event_to_group($1, 4) id", [G])).id;
+  await as(A);
+  await q("select delete_group_suggestion($1)", [sB2]); // yönetici başkasının önerisini silebilir
+  assert.equal((await q("select 1 from v_group_suggestions where id = $1", [sB2])).length, 0);
+  await fails("select delete_group_suggestion(999999)", [], /SUGGESTION_NOT_FOUND/);
+
   await as(A);
   await q("select remove_group_member($1, $2)", [G, C]);
   await as(C);
@@ -435,6 +452,47 @@ await test("recommend_events: gelecek, Gidiyorum'lar hariç, çeşitli kategoril
 await test("yeni kullanıcı (geçmişsiz, ilgisiz) da öneri alır", async () => {
   await as(D);
   assert.equal((await q("select * from recommend_events(5)")).length, 5);
+});
+await test("interest_tags güncelleme + temizleme + recommend_events önceliği ve çeşitlilik", async () => {
+  await as(D);
+  await q("update profiles set interests = '{KONSER}', interest_tags = '{#Rock, rock}' where id = $1", [D]);
+  const p = await one("select interest_tags from profiles where id = $1", [D]);
+  assert.deepEqual(p.interest_tags, ["rock"]);
+  // Başkasının interest_tags'i güncellenemez
+  assert.equal((await q("update profiles set interest_tags = '{pop}' where id = $1 returning id", [A])).length, 0);
+  const recs = await q("select r.event_id, e.name, e.category from recommend_events(5) r join events e on e.id = r.event_id");
+  assert.equal(recs[0].name, "Rock Gecesi: Duman"); // alt türe uyan en üstte
+  const cats5 = new Set(recs.map((x) => x.category));
+  assert.ok(cats5.size >= 2, "ilk 5 tamamen tek tür olmamalı: " + [...cats5]);
+  // Türkçe karakter normalizasyonu: elsanati -> elsanatı
+  await q("update profiles set interests = '{ATOLYE}', interest_tags = '{elsanati}' where id = $1", [D]);
+  const r2 = await q("select e.name from recommend_events(5) r join events e on e.id = r.event_id");
+  assert.equal(r2[0].name, "Seramik Atölyesi: Çömlek Yapımı");
+});
+await test("search_events: fiyat aralığı, student_discount ve accessible", async () => {
+  await as(A);
+  const priced = await q("select price, student_discount, accessible from search_events(p_min_price => 200, p_max_price => 500)");
+  assert.ok(priced.length > 0);
+  assert.ok(priced.every((r) => r.price >= 200 && r.price <= 500));
+  const stu = await q("select student_discount from search_events(p_student_discount => true)");
+  assert.ok(stu.length > 0 && stu.every((r) => r.student_discount === true));
+  const acc = await q("select accessible from search_events(p_accessible => true)");
+  assert.ok(acc.length > 0 && acc.every((r) => r.accessible === true));
+  const both = await q("select student_discount, accessible from search_events(p_student_discount => true, p_accessible => true, p_max_price => 600)");
+  assert.ok(both.length > 0 && both.every((r) => r.student_discount && r.accessible));
+  // v_my_going / v_my_attended yeni alanları taşır
+  const mg = await one("select student_discount, accessible from v_my_going where id = 1");
+  assert.equal(mg.student_discount, true);
+  assert.equal(mg.accessible, false);
+});
+await test("yorum düzenleme: sadece kendi yorumunun puan/metni güncellenir", async () => {
+  await as(A);
+  await q("update reviews set rating = 4, comment = 'Güncellendi' where event_id = 19");
+  const e = await one("select rating_avg from v_events where id = 19");
+  assert.equal(e.rating_avg, 4);
+  await fails("update reviews set event_id = 20 where event_id = 19", [], /permission denied/);
+  await as(B);
+  assert.equal((await q("update reviews set rating = 1 where event_id = 19 returning id")).length, 0);
 });
 
 console.log("\nBildirimler");

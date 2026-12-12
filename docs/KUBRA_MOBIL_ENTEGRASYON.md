@@ -55,6 +55,8 @@ Tarih `yyyy-MM-dd`, saat `HH:mm` **metin** olarak gelir; fiyat tam sayı TL (0 =
     @SerialName("rating_count") val ratingCount: Int = 0,
     @SerialName("going_count") val goingCount: Int = 0,
     @SerialName("distance_km") val distanceKm: Double? = null,   // sadece konum verilirse
+    @SerialName("student_discount") val studentDiscount: Boolean = false,
+    val accessible: Boolean = false,
 )
 
 @Serializable data class ProfileDto(
@@ -64,6 +66,7 @@ Tarih `yyyy-MM-dd`, saat `HH:mm` **metin** olarak gelir; fiyat tam sayı TL (0 =
     val bio: String,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     val interests: List<String>,
+    @SerialName("interest_tags") val interestTags: List<String> = emptyList(),
     @SerialName("invite_code") val inviteCode: String,
 )
 // E-posta: supabase.auth.currentUserOrNull()?.email   (profiles tablosunda tutulmuyor)
@@ -105,7 +108,7 @@ Tarih `yyyy-MM-dd`, saat `HH:mm` **metin** olarak gelir; fiyat tam sayı TL (0 =
 |---|---|
 | Getir | `from("profiles").select { filter { eq("id", uid) } }.decodeSingle<ProfileDto>()` |
 | Güncelle (ad, kullanıcı adı, hakkımda) | `from("profiles").update({ set("name", ad); set("username", k); set("bio", b) }) { filter { eq("id", uid) } }` |
-| İlgi alanları kaydet | `from("profiles").update({ set("interests", listOf("KONSER","SPOR")) }) { filter { eq("id", uid) } }` |
+| İlgi alanları ve alt türler kaydet | `from("profiles").update({ set("interests", listOf("KONSER","SPOR")); set("interest_tags", listOf("rock","basketbol")) }) { filter { eq("id", uid) } }` |
 | Fotoğraf yükle (512×512 JPEG) | `storage.from("avatars").upload("$uid/avatar.jpg", bytes) { upsert = true }` → `val url = storage.from("avatars").publicUrl("$uid/avatar.jpg") + "?v=" + System.currentTimeMillis()` → `update({ set("avatar_url", url) })` |
 | Gideceklerim | `from("v_my_going").select().decodeList<EventDto>()` |
 | Katıldıklarım | `from("v_my_attended").select().decodeList<EventDto>()` |
@@ -128,6 +131,9 @@ Tarih `yyyy-MM-dd`, saat `HH:mm` **metin** olarak gelir; fiyat tam sayı TL (0 =
 | `p_categories` | List<String> | `["KONSER","SPOR"]` |
 | `p_date_from`, `p_date_to` | String | `"2026-12-05"` |
 | `p_free_only` | Boolean | ücretsizler |
+| `p_min_price`, `p_max_price` | Int | fiyat aralığı (TL); sınır yoksa gönderme |
+| `p_student_discount` | Boolean | sadece öğrenci indirimi olanlar |
+| `p_accessible` | Boolean | sadece engelli erişimine uygun olanlar |
 | `p_lat`, `p_lng`, `p_radius_km` | Double | konum + km; `distance_km` alanı dolu gelir |
 | `p_past` | Boolean | geçmiş etkinlikler (yeniden eskiye) |
 | `p_limit`, `p_offset` | Int | varsayılan 20 / 0; en fazla 100 |
@@ -165,6 +171,7 @@ suspend fun search(f: Filter, page: Int): List<EventDto> =
 | Bekleyen "Katıldın mı?" kartları | `rpc("pending_attendance")` → `List<EventDto>` |
 | Cevap (+ puan + yorum) | `rpc("answer_attendance", {p_event_id, p_attended, p_rating?, p_comment?})` – katılmadıysa puan gönderme |
 | Etkinliğin yorumları | `from("v_reviews").select { filter { eq("event_id", id) }; order("created_at", Order.DESCENDING) }` |
+| Yorum düzenle / sil | `from("reviews").update({ set("rating", r); set("comment", c) }) { filter { eq("event_id", id); eq("user_id", uid) } }` / `delete` |
 | Ortalama puan | `EventDto.ratingAvg` / `ratingCount` |
 
 ### Arkadaşlar (FriendRepository)
@@ -203,6 +210,7 @@ Davet linkinin uygulamayı açması için `web/davet/index.html` hazır: `PACKAG
 | Sil (yönetici) | `rpc("delete_group", {p_group_id})` |
 | Ayrıl | `rpc("leave_group", {p_group_id})` – yönetici ayrılırsa yönetim en eski üyeye geçer |
 | Etkinlik öner | `rpc("suggest_event_to_group", {p_group_id, p_event_id})` |
+| Öneriyi sil (öneren / yönetici) | `rpc("delete_group_suggestion", {p_suggestion_id})` |
 | Öneriler + oylar | `from("v_group_suggestions").select { filter { eq("group_id", gid) } }` → `event_name, event_date, event_time, yes_count, no_count, my_vote (true/false/null)` |
 | Kim ne oy verdi? | `from("group_votes").select { filter { eq("suggestion_id", sid) } }` → `user_id, going` (`GroupPlan.going` / `notGoing` için) |
 | Varım / Yokum | `rpc("vote_group_suggestion", {p_suggestion_id, p_going})` |
@@ -244,7 +252,7 @@ Supabase hataları `RestException` (Postgrest) / `AuthRestException` olarak geli
 | `invalid_credentials` (auth) | yanlış şifre | "E-posta ya da şifre hatalı" |
 | `violates check constraint` | hakkımda > 150, kullanıcı adı biçimi, puan 1–5 | form hatası |
 | `row-level security` | kurala aykırı (örn. geçmiş etkinliğe Gidiyorum, katılmadan yorum) | genel hata |
-| `NOT_FRIEND`, `NOT_GROUP_ADMIN`, `NOT_GROUP_MEMBER` | grup kuralları | ilgili mesaj |
+| `NOT_FRIEND`, `NOT_GROUP_ADMIN`, `NOT_GROUP_MEMBER`, `NOT_ALLOWED`, `SUGGESTION_NOT_FOUND` | grup kuralları | ilgili mesaj |
 | `REQUEST_NOT_FOUND`, `INVITE_NOT_FOUND`, `CANNOT_ADD_SELF`, `USER_NOT_FOUND` | arkadaşlık | ilgili mesaj |
 | `HttpRequestException` / zaman aşımı | internet yok | "Bağlantı yok, tekrar dene" ekranı |
 

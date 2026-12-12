@@ -21,6 +21,8 @@ backend/
       20261202000003_storage.sql        avatars / event-images depoları
       20261202000004_notifications.sql  bildirim tetikleyicileri
       20261202000005_cron.sql           her gün "Katıldın mı?" bildirimi (pg_cron)
+      20261208000001_v2_filters_subinterests_group_delete.sql
+                                        interest_tags, student_discount/accessible, fiyat filtresi, öneri silme, yorum düzenleme
     seed.sql                            20 örnek etkinlik (tarihler çalıştırılan güne göre)
     functions/
       delete-account/   hesabı + tüm verileri siler
@@ -29,7 +31,7 @@ backend/
       push/             FCM push bildirimi
     config.toml
   events_template.csv   etkinlikleri toplu girmek için CSV şablonu
-  tests/                SQL testleri (54 test, Docker gerekmez)
+  tests/                SQL testleri (57 test, Docker gerekmez)
 docs/
   KUBRA_MOBIL_ENTEGRASYON.md   her ekranın hangi çağrıyı yapacağı + Kotlin örnekleri
   YANKI_MODEL.md               öneri modeli ve asistanın giriş/çıkışı, verinin nereden alınacağı
@@ -64,6 +66,15 @@ Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
 - Toplu: `events_template.csv`'yi Excel/Sheets'te doldur → **Table Editor → events → Insert → Import data from CSV**. `id` ve `created_at` sütunlarını boş bırak.
 - Görsel: **Storage → event-images**'e yükle, dosyanın **public URL**'ini `image_url`'e yapıştır.
 - Kategori sadece: `KONSER, TIYATRO, SPOR, SERGI, FESTIVAL, ATOLYE, STANDUP`.
+- Alt tür etiketleri (küçük harf, boşluksuz, `#` olmadan):
+  - `KONSER`: `rock, pop, rap, caz, elektronik, klasik, türkmüziği, alternatif`
+  - `TIYATRO`: `dram, komedi, müzikal, çocuk, opera`
+  - `SPOR`: `futbol, basketbol, voleybol, tenis, koşu, espor`
+  - `SERGI`: `resim, fotoğraf, heykel, dijitalsanat, müze`
+  - `FESTIVAL`: `müzik, yemek, film, kültürsanat`
+  - `ATOLYE`: `elsanatı, yemek, fotoğraf, teknoloji, dans`
+  - `STANDUP`: alt türü yok
+- `student_discount` ve `accessible`: `true` / `false`.
 
 ## Google ile giriş (Tuğra + Kübra)
 
@@ -84,7 +95,7 @@ Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
 
 ## Davet bağlantısı
 
-Her kullanıcının sabit bir `invite_code`'u var (`profiles` tablosunda). Bağlantı: `https://<web-adresi>/davet/?kod=<invite_code>`. QR kod da aynı bağlantıyı içerir. Web adresi için en kolayı GitHub Pages: repo **Settings → Pages**, klasör `/web`. Uygulama açılınca `accept_invite(kod)` çağrılır ve iki kişi doğrudan arkadaş olur.
+Her kullanıcının sabit bir `invite_code`'u var (`profiles` tablosunda). Bağlantı: `https://kintpon.github.io/bitirme-projesi-Gidelim/davet/?kod=<invite_code>`. QR kod da aynı bağlantıyı içerir. Web adresi için GitHub repo **Settings → Pages → Source: GitHub Actions** seç (`.github/workflows/pages.yml` dosyası `web/` klasörünü otomatik yayınlar). Uygulama açılınca `accept_invite(kod)` çağrılır ve iki kişi doğrudan arkadaş olur.
 
 ## Testler
 
