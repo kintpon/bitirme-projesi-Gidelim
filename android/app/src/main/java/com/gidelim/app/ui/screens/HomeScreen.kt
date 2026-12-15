@@ -139,6 +139,9 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
     var showLocationSetup by remember { mutableStateOf(false) }
     // Ekran açılınca: izin zaten varsa konumu tazele.
     LaunchedEffect(Unit) { LocationRepository.refresh(context) }
+    // Gidiyorum / "Katıldın mı?" / yorumlar sunucudan (internet yoksa eldekiler kalır)
+    LaunchedEffect(Unit) { EventRepository.refreshMyEventsQuietly() }
+    val attendAction = rememberServerAction()
     val showLocationBanner =
         !LocationRepository.hasLocation && !LocationRepository.hasPermission(context)
 
@@ -262,10 +265,11 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
                     event = event,
                     onOpen = { onEventClick(event.id) },
                     onAttended = {
-                        EventRepository.answerAttendance(event.id, true)
-                        reviewingId = event.id
+                        attendAction.run(onSuccess = { reviewingId = event.id }) {
+                            EventRepository.answerAttendance(event.id, true)
+                        }
                     },
-                    onMissed = { EventRepository.answerAttendance(event.id, false) }
+                    onMissed = { attendAction.run { EventRepository.answerAttendance(event.id, false) } }
                 )
             }
         }

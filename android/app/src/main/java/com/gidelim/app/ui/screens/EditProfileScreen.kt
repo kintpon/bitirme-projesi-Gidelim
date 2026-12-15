@@ -1,5 +1,6 @@
 package com.gidelim.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +71,19 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         ProfileRepository.photoPath?.let { loadProfilePhoto(it) }
     }
     val pickedPhoto = remember(croppedPhoto) { croppedPhoto?.asImageBitmap() }
+
+    // "Tercihlerin" bu ekranın içinde açılır: geri dönünce yazılanlar (ad, fotoğraf...) kaybolmasın
+    var showPreferences by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showPreferences) { showPreferences = false }
+    if (showPreferences) {
+        PreferencesScreen(
+            isOnboarding = false,
+            onDone = { showPreferences = false },
+            onBack = { showPreferences = false },
+            modifier = modifier
+        )
+        return
+    }
     val shownPhoto = when {
         pickedPhoto != null -> pickedPhoto
         removePhoto -> null
@@ -193,6 +208,11 @@ fun EditProfileScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             supportingText = { Text("${bio.length}/${ProfileRepository.BIO_MAX}") },
             modifier = Modifier.fillMaxWidth()
         )
+
+        // Öneri tercihleri (ayrı ekranda, kendi "Kaydet"i ile)
+        OutlinedButton(onClick = { showPreferences = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.settings_prefs), color = colors.onSurface)
+        }
 
         saveError?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.error)

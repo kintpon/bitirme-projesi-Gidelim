@@ -34,7 +34,8 @@ enum class DistanceFilter(private val trLabel: String, val km: Double?, private 
 // Ekranlar veriyi SADECE buradan ister.
 // Etkinlikler sunucudan (Supabase) gelir: arama, filtre ve mesafe hesabını sunucu yapar.
 // Sunucudan gelen her etkinlik burada (cache) tutulur; getEvent(id) anında cevap verir.
-// ŞİMDİLİK telefonda kalanlar (2. pakette sunucuya bağlanacak): Gidiyorum, Katıldın mı?, yorum yazma.
+// Kullanıcının kayıtları da sunucuda: Gidiyorum, Katıldın mı?, yorumlar. Burada bir kopyası tutulur
+// (ekranlar anında göstersin diye); girişte ve ilgili ekranlar açılınca sunucudan yenilenir.
 object EventRepository {
 
     // Verinin geldiği yer. MainActivity uygulamada Supabase'i koyar; testlerde sahte veri kalır.
@@ -46,14 +47,18 @@ object EventRepository {
     // Sunucudan okunan yorumlar (etkinlik id → yorumlar)
     private val serverReviews = mutableStateMapOf<Int, List<Review>>()
 
-    // "Gidiyorum" denen etkinliklerin id'leri. Şimdilik bellekte (2. pakette sunucuya).
+    // "Gidiyorum" denen etkinliklerin id'leri (tarihi gelmemiş + "Katıldın mı?" sorusu bekleyenler).
     // mutableStateListOf: liste değişince bunu gösteren ekranlar kendiliğinden yenilenir.
     private val goingIds = mutableStateListOf<Int>()
 
+    // "Katıldın mı?" sorulacak etkinliklerin id'leri (sunucudan)
+    private val pendingIds = mutableStateListOf<Int>()
+
     // "Katıldın mı?" cevapları: etkinlik id → true (katıldı) / false (katılmadı).
+    // Sunucudan sadece "katıldım"lar gelir; "katılmadım" cevabı bu oturumda verildiyse burada durur.
     private val attendance = mutableStateMapOf<Int, Boolean>()
 
-    // Kullanıcının bu telefonda yazdığı yorumlar (2. pakette sunucuya).
+    // Kullanıcının yorumları (sunucudan)
     private val myReviews = mutableStateListOf<Review>()
 
     // Kullanıcının ilgi alanları. Sunucudaki profilden gelir, telefonda da saklanır.
@@ -189,21 +194,14 @@ object EventRepository {
         FakeData.currentUser.copy(name = ProfileRepository.name, interests = interests.toList())
 
     // "Senin için": sunucudaki öneri fonksiyonundan (Yankı'nın modeli gelene kadar sunucunun yedek önericisi).
-    // Seçilen alt türe uyan etkinlikler (ör. Spor → Basketbol) en öne geçer; sonra kayıtta
-    // "Öğrenciyim" / "Erişilebilir etkinlikleri öne çıkar" seçildiyse uyanlar (aynı puandakiler sunucunun
-    // sırasında kalır). Alt tür seçildiyse sunucudan daha geniş bir liste istenir ki uyanlar içinde olsun.
+    // Sıralama ve filtreler (ilgi alanı, alt tür, bütçe, sevilmeyen türler, yaş, öğrenci, erişilebilirlik)
+    // sunucuda yapılır; burada sunucunun sırası aynen korunur, sadece tarihi geçmişler ayıklanır.
     suspend fun getRecommendedEvents(): List<Event> {
-        val subs = subInterests.toList()
-        val ids = api.recommendations(if (subs.isEmpty()) 10 else 30)
+        val ids = api.recommendations(10)
         if (ids.isEmpty()) return emptyList()
         val byId = remember(api.getEvents(ids)).associateBy { it.id }
         return ids.mapNotNull { byId[it] } // sunucunun sırasını koru
             .filter { !isPast(it) }
-            .sortedByDescending { e ->
-                (if (subs.any { it.matches(e) }) 3 else 0) +
-                    (if (ProfileRepository.isStudent && e.studentDiscount) 1 else 0) +
-                    (if (ProfileRepository.prefersAccessible && e.accessible) 1 else 0)
-            }
             .take(5)
     }
 
@@ -238,13 +236,38 @@ object EventRepository {
         }
     }
 
-    // ---- Gidiyorum (şimdilik telefonda) ----
+    // ---- Kullanıcının kayıtları: sunucudan yükle ----
+
+    // Gidiyorum, Katıldın mı?, Katıldıklarım ve yorumlarım (4 istek). İnternet yoksa hata fırlatır.
+    suspend fun refreshMyEvents() {
+        val going = remember(api.myGoing())
+        val pending = remember(api.pendingAttendance())
+        val attended = remember(api.myAttended())
+        val reviews = api.myReviews()
+        goingIds.clear(); goingIds.addAll((going + pending).map { it.id }.distinct())
+        pendingIds.clear(); pendingIds.addAll(pending.map { it.id })
+        attendance.clear(); attended.forEach { attendance[it.id] = true }
+        myReviews.clear(); myReviews.addAll(reviews)
+    }
+
+    // Arka planda yenile; internet yoksa eldekiyle devam (ana sayfa, profil açılınca)
+    suspend fun refreshMyEventsQuietly() {
+        try {
+            refreshMyEvents()
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        }
+    }
+
+    // ---- Gidiyorum ----
 
     fun isGoing(eventId: Int): Boolean = eventId in goingIds
 
-    fun setGoing(eventId: Int, going: Boolean) {
-        if (going && eventId !in goingIds) goingIds.add(eventId)
-        if (!going) goingIds.remove(eventId)
+    // Sunucuya yazar; olmazsa hata fırlatır (ekran "yapılamadı" der) ve hiçbir şey değişmez.
+    suspend fun setGoing(eventId: Int, going: Boolean) {
+        if (going == isGoing(eventId)) return
+        api.setGoing(eventId, going)
+        if (going) goingIds.add(eventId) else goingIds.remove(eventId)
     }
 
     // Profil > Gideceklerim: tarihi gelmemiş olanlar, tarih sırasıyla
@@ -252,13 +275,11 @@ object EventRepository {
         goingIds.mapNotNull { cache[it] }.filter { !isPast(it) }
             .sortedWith(compareBy({ it.date }, { it.time }))
 
-    // ---- "Katıldın mı?" (şimdilik telefonda) ----
+    // ---- "Katıldın mı?" ----
 
     // "Gidiyorum" denmiş, tarihi geçmiş ve henüz cevaplanmamış etkinlikler (en yeni önce).
     fun pendingAttendance(): List<Event> =
-        goingIds.mapNotNull { cache[it] }
-            .filter { isPast(it) && it.id !in attendance }
-            .sortedByDescending { it.date }
+        pendingIds.filter { it !in attendance }.mapNotNull { cache[it] }.sortedByDescending { it.date }
 
     fun isPendingAttendance(eventId: Int): Boolean = pendingAttendance().any { it.id == eventId }
 
@@ -269,55 +290,65 @@ object EventRepository {
     fun getAttendedEvents(): List<Event> =
         attendance.filterValues { it }.keys.mapNotNull { cache[it] }.sortedByDescending { it.date }
 
-    fun answerAttendance(eventId: Int, attended: Boolean) {
+    // Cevap sunucuya gider; bir kez verilir.
+    suspend fun answerAttendance(eventId: Int, attended: Boolean) {
+        if (!isPendingAttendance(eventId)) return
+        api.answerAttendance(eventId, attended)
         attendance[eventId] = attended
+        pendingIds.remove(eventId)
     }
 
-    // ---- Yorumlar: okuma sunucudan, yazma şimdilik telefonda ----
+    // ---- Yorumlar (sunucuda) ----
 
     // Etkinliğin yorumlarını sunucudan getirir (detay sayfası açılınca).
     suspend fun loadReviews(eventId: Int) {
         serverReviews[eventId] = api.reviews(eventId)
     }
 
-    private fun allReviews(eventId: Int): List<Review> =
-        serverReviews[eventId].orEmpty() + myReviews.filter { it.eventId == eventId }
-
-    // Kullanıcının yazdığı yorumlar, en yeniden eskiye (Profil > Yorumların)
-    // (reversed: aynı gün yazılanlarda son yazılan üstte kalsın)
-    fun getMyReviews(): List<Review> = myReviews.reversed().sortedByDescending { it.date }
+    // Kullanıcının yorumları, en yeniden eskiye (Profil > Yorumların)
+    fun getMyReviews(): List<Review> = myReviews.sortedByDescending { it.date }
 
     // Kullanıcının bu etkinliğe yazdığı yorum (yoksa null)
     fun getMyReview(eventId: Int): Review? = myReviews.find { it.eventId == eventId }
-
-    // Yorumu düzenle: puan ve metin değişir, tarih bugün olur.
-    fun updateReview(eventId: Int, rating: Int, text: String) {
-        if (rating !in 1..5) return
-        val i = myReviews.indexOfFirst { it.eventId == eventId }
-        if (i < 0) return
-        myReviews[i] = myReviews[i].copy(rating = rating, text = text.trim(), date = LocalDate.now().toString())
-    }
-
-    // Yorumu sil. Katıldığı için sonra yeniden yorum yazabilir.
-    fun deleteReview(eventId: Int) {
-        myReviews.removeAll { it.eventId == eventId }
-    }
 
     fun hasReviewed(eventId: Int): Boolean = myReviews.any { it.eventId == eventId }
 
     // Sadece katıldığını söylediği etkinliğe, bir kez yorum yazabilir.
     fun canReview(eventId: Int): Boolean = attendance[eventId] == true && !hasReviewed(eventId)
 
+    // Yorum yaz / düzenle / sil: sunucuya gider, sonra yorumlar sunucudan yeniden alınır
+    // (etkinliğin yorumları ve ortalama puan da güncellenir). Olmazsa hata fırlatır.
     // rating: 1-5 yıldız. Metin boş olabilir.
-    fun addReview(eventId: Int, rating: Int, text: String) {
+    suspend fun addReview(eventId: Int, rating: Int, text: String) {
         if (!canReview(eventId) || rating !in 1..5) return
-        myReviews.add(Review(eventId, getCurrentUser().name, rating, text.trim(), LocalDate.now().toString()))
+        api.addReview(eventId, rating, text.trim())
+        reloadReviews(eventId)
+    }
+
+    suspend fun updateReview(eventId: Int, rating: Int, text: String) {
+        if (rating !in 1..5 || !hasReviewed(eventId)) return
+        api.updateReview(eventId, rating, text.trim())
+        reloadReviews(eventId)
+    }
+
+    // Yorumu sil. Katıldığı için sonra yeniden yorum yazabilir.
+    suspend fun deleteReview(eventId: Int) {
+        if (!hasReviewed(eventId)) return
+        api.deleteReview(eventId)
+        reloadReviews(eventId)
+    }
+
+    private suspend fun reloadReviews(eventId: Int) {
+        val mine = api.myReviews()
+        myReviews.clear(); myReviews.addAll(mine)
+        loadReviews(eventId)
     }
 
     // Çıkış yapınca ya da hesap silinince: kullanıcıya ait her şey telefondan silinir
     // (ilgi alanları, Gidiyorum, katılım cevapları, yorumlar). Sonraki girişte sunucudan yeniden gelir.
     fun clearUserData() {
         goingIds.clear()
+        pendingIds.clear()
         attendance.clear()
         myReviews.clear()
         interests.clear()
@@ -327,12 +358,12 @@ object EventRepository {
         prefs?.edit()?.remove("interests")?.remove("sub_interests")?.apply()
     }
 
-    // Bir etkinliğin yorumları, en yeniden eskiye.
-    fun getReviews(eventId: Int): List<Review> = allReviews(eventId).sortedByDescending { it.date }
+    // Bir etkinliğin yorumları (kullanıcınınki dahil), en yeniden eskiye.
+    fun getReviews(eventId: Int): List<Review> = serverReviews[eventId].orEmpty().sortedByDescending { it.date }
 
     // Ortalama puan; hiç yorum yoksa null. Yorumlar henüz yüklenmediyse sunucunun ortalaması.
     fun getAverageRating(eventId: Int): Double? {
-        val list = allReviews(eventId)
+        val list = serverReviews[eventId].orEmpty()
         return if (list.isNotEmpty()) list.map { it.rating }.average() else cache[eventId]?.ratingAvg
     }
 }

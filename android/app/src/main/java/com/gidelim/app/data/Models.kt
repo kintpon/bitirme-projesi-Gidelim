@@ -110,7 +110,9 @@ data class Event(
     val accessible: Boolean = false,      // engelli erişimine uygun mu (rampa, asansör, uygun tuvalet...)
     val imageUrl: String? = null,         // sunucudaki fotoğraf; yoksa kategori görseli gösterilir
     val ratingAvg: Double? = null,        // sunucudaki puan ortalaması (yorum yoksa null)
-    val ratingCount: Int = 0
+    val ratingCount: Int = 0,
+    // En düşük yaş (ör. 18 → "18+"); null = yaş sınırı yok
+    val ageLimit: Int? = null
 )
 
 // Uygulamayı kullanan kişi.
@@ -152,3 +154,25 @@ data class GroupPlan(
     val proposedBy: String? = null
 )
 
+
+// Boş zaman dilimleri (profil tercihi). Sunucuda profiles.free_time'da bu adlarla saklanır.
+enum class FreeTime(private val trLabel: String, private val enLabel: String) {
+    WEEKDAY_DAY("Hafta içi gündüz", "Weekday daytime"),
+    WEEKDAY_EVENING("Hafta içi akşam", "Weekday evening"),
+    WEEKEND_DAY("Hafta sonu gündüz", "Weekend daytime"),
+    WEEKEND_EVENING("Hafta sonu akşam", "Weekend evening");
+
+    val label: String get() = localized(trLabel, enLabel)
+}
+
+// Kullanıcının öneriler için verdiği tercihler (sunucuda profiles tablosunda).
+// budgetMin / budgetMax: TL, null = sınır yok. Erişilebilirlik bir tercih: sağlık bilgisi sorulmaz.
+data class UserPreferences(
+    val budgetMin: Int? = null,
+    val budgetMax: Int? = null,
+    val disliked: Set<Category> = emptySet(),
+    val freeTime: Set<FreeTime> = emptySet(),
+    val birthYear: Int? = null,
+    val isStudent: Boolean = false,
+    val prefersAccessible: Boolean = false
+)

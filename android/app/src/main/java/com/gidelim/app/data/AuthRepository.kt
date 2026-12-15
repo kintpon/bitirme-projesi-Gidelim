@@ -110,14 +110,14 @@ object AuthRepository {
         password: String,
         passwordRepeat: String,
         acceptedKvkk: Boolean,
-        isStudent: Boolean = false,
-        prefersAccessible: Boolean = false
+        birthYear: Int?
     ): String? {
         ProfileRepository.validateName(name)?.let { return it }
         ProfileRepository.validateUsername(username)?.let { return it }
         validateEmail(email)?.let { return it }
         validatePassword(password)?.let { return it }
         validatePasswordRepeat(password, passwordRepeat)?.let { return it }
+        ProfileRepository.validateBirthYear(birthYear)?.let { return it }
         if (!acceptedKvkk) return localized("Devam etmek için aydınlatma metnini okuduğunu işaretlemelisin.", "To continue, confirm that you have read the privacy notice.")
         try {
             if (!api.isUsernameAvailable(username)) return errorText(AuthError.USERNAME_TAKEN)
@@ -126,10 +126,15 @@ object AuthRepository {
             rethrowIfCancelled(e)
             return errorText(e.toAuthError())
         }
+        // Doğum yılı profile yazılır (aşağıdaki syncProfile geri okur). Sunucuya gidemezse hesap yine
+        // açılır; doğum yılı boş kaldığı için uygulama girişte tekrar sorar.
+        try {
+            api.savePreferences(UserPreferences(birthYear = birthYear))
+        } catch (e: Exception) {
+            rethrowIfCancelled(e)
+        }
         clearLocalUserData() // telefonda önceki kullanıcıdan kalanlar (fotoğraf, arkadaşlar...) silinsin
         ProfileRepository.save(name, username, "")
-        // Öğrenci / erişilebilirlik tercihleri şimdilik sadece telefonda (KVKK metni de böyle diyor)
-        ProfileRepository.setPreferences(isStudent, prefersAccessible)
         setLoggedIn(email.trim())
         syncProfile()
         return null
@@ -146,6 +151,7 @@ object AuthRepository {
         try {
             val remote = api.loadProfile() ?: return
             ProfileRepository.applyRemote(remote.name, remote.username, remote.bio, remote.avatarUrl, remote.inviteCode)
+            ProfileRepository.applyPreferences(remote.preferences)
             val remoteInterests = remote.interests.mapNotNull { n -> Category.entries.find { it.name == n } }
             if (remoteInterests.isNotEmpty()) {
                 EventRepository.setInterests(remoteInterests)
@@ -175,6 +181,17 @@ object AuthRepository {
             api.saveInterests(EventRepository.getInterests().map { it.name }, EventRepository.getSubInterests().map { it.tag })
         } catch (e: Exception) {
             rethrowIfCancelled(e)
+        }
+        // Sevmediğim diye işaretlenmiş bir tür ilgi alanı seçildiyse sevilmeyenlerden çıkar
+        val prefs = ProfileRepository.preferences
+        if (prefs.disliked.any { it in selected }) {
+            val cleaned = prefs.copy(disliked = prefs.disliked - selected)
+            ProfileRepository.applyPreferences(cleaned)
+            try {
+                api.savePreferences(cleaned)
+            } catch (e: Exception) {
+                rethrowIfCancelled(e)
+            }
         }
     }
 

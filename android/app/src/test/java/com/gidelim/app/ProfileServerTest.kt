@@ -24,7 +24,7 @@ class ProfileServerTest {
         val api = FakeAuthApi()
         AuthRepository.api = api
         runSync { AuthRepository.logout() }
-        assertNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", true) })
+        assertNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", true, 2000) })
         return api
     }
 

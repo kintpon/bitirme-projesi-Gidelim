@@ -15,8 +15,8 @@
     <string name="settings_location_device">Using your phone\'s location</string>
     <string name="pref_student">I\'m a student</string>
     <string name="pref_student_desc">Show events with student discounts first</string>
-    <string name="pref_accessible">Show accessible events first</string>
-    <string name="pref_accessible_desc">Show wheelchair-accessible venues first</string>
+    <string name="pref_accessible">Show accessible venues first</string>
+    <string name="pref_accessible_desc">Events at accessible venues come first in your recommendations</string>
     <string name="settings_account">Account</string>
     <string name="settings_google_account">Signed in with Google</string>
     <string name="kvkk_title_short">Privacy notice</string>
@@ -46,7 +46,6 @@
     <string name="field_username">Username</string>
     <string name="field_password_hint">At least %1$d characters, letters and numbers</string>
     <string name="field_password_repeat">Repeat password</string>
-    <string name="register_prefs_title">Let\'s highlight events that suit you (optional)</string>
     <string name="register_kvkk_check">I have read and understood the privacy notice.</string>
     <string name="register_kvkk_read">Read the privacy notice</string>
     <string name="register_have_account">Already have an account?</string>
@@ -89,7 +88,7 @@
     <string name="filter_only_free">Free only</string>
     <string name="filter_other">Other</string>
     <string name="badge_student">Student discount</string>
-    <string name="filter_accessible">Wheelchair access</string>
+    <string name="filter_accessible">Accessible venue</string>
     <string name="common_clear">Clear</string>
     <plurals name="filter_show_results">
         <item quantity="one">Show %1$d event</item>
@@ -319,4 +318,21 @@
     <string name="invite_checking">Checking the invite…</string>
     <string name="invite_no_code">Your invite code hasn\'t loaded yet. Check your connection.</string>
     <string name="assistant_typing">Assistant is typing…</string>
+    <string name="prefs_title">Your preferences</string>
+    <string name="prefs_text">These make your recommendations a better fit. You can change them anytime in Settings.</string>
+    <string name="prefs_budget">Budget range</string>
+    <string name="prefs_no_limit">No limit</string>
+    <string name="prefs_disliked">Categories you don\'t like</string>
+    <string name="prefs_disliked_hint">Your interests can\'t be selected here.</string>
+    <string name="prefs_free_time">Your free time</string>
+    <string name="prefs_birth_year">Year of birth</string>
+    <string name="prefs_birth_year_choose">Choose</string>
+    <string name="prefs_skip">Skip for now</string>
+    <string name="settings_prefs">Your preferences</string>
+    <string name="settings_prefs_desc">Budget, disliked categories, free time, year of birth, student, accessible venues</string>
+    <string name="register_birth_year">Choose your year of birth</string>
+    <string name="register_birth_year_value">Year of birth: %1$d</string>
+    <string name="register_birth_year_hint">Needed so we can show age-restricted events correctly.</string>
+    <string name="birth_title">Your year of birth</string>
+    <string name="birth_text">Please choose your year of birth so we can show age-restricted events correctly. You can change it later in Settings > Your preferences.</string>
 </resources>
