@@ -16,3 +16,47 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 - `CLAUDE.md` eklendi (yerel Claude Code oturumları için özet context).
 - **Durum:** adım 1 (sentetik veri) başlamadı. Kullanıcı "dur" dedi, henüz kod yazılmadı.
 - **Bekleyen:** kesin teslim tarihi, masaüstü/dizüstü teyidi (VRAM için).
+
+## Adım 1 — sentetik veri (2026-12-15)
+- `synthetic_data.py` (seed 42): 600 etkinlik (20 seed + 580 üretilmiş), 1.000 kullanıcı, 6 ay (15.06-14.12.2026). Kararlar: kategori K25/T15/S15/A15/Sr12/St10/F8, 8 seed semti, 8 oturum×3 kart, CLICK %5→%40, GOING ~%30, UNGOING %8, katılım %75, puan %60, öğrenci %40, erişim %10, %10 etkinlikte 18 yaş sınırı, %10 rastgele kullanıcı.
+- Ölçülen: 30.006 etkileşim (VIEW 24.000, CLICK 4.571, GOING 1.337, UNGOING 98), 937 katıldı/289 katılmadı, 555 puan. Kesin filtre ihlali 0. İlgi eşleşen kartta CLICK %27.9, eşleşmeyende %15.8; rastgele kullanıcılarda fark yok.
+- Çalıştır: `python synthetic_data.py` → `data/` (interactions.csv = v_training_interactions sütunları, events.csv, profiles.csv, users_hidden.csv). `data/` git'e girmez. Tuğra'nın migration'ı uygulanmadığı için gerçek DB'de bu alanlar yok (stand-in: CSV).
+
+## Adım 2 — two-tower model (2026-12-15)
+- `recsys_data.py` (veri, özellik, zaman bölmesi %80/10/10, metrikler) + `two_tower.py` (MLP 256-128-64, τ=0.1, sampled softmax, batch içi + açık negatifler, recall@10 3 epoch iyileşmezse dur). CPU torch 2.15 (bu ortamda); `python two_tower.py` → `models/two_tower.pt` (git'e girmez). Eğitim ~10 sn.
+- Ölçülen (en iyi epoch=1, bs 32, lr 1e-3): val recall@10 0.205, nDCG@10 0.105; test recall@10 0.352, nDCG@10 0.178. Referans popülerlik val 0.160/0.067 (test için eski kesimle hesaplanan 0.121 adil değildi; Adım 4'te düzeltildi: 0.359/0.181). Test adayları daha az olduğu için test sayıları val'dan yüksek, doğrudan kıyaslanmaz.
+- Dikkat: val recall epoch 1'den sonra düşüyor (aşırı öğrenme/gürültü, ~3.6k pozitif). Dropout/weight decay denemeleri daha iyi çıkmadı; hiperparametre seçimi val ile yapıldı. Adım 4'te çoklu seed ile tekrarlanacak.
+
+## Adım 3 — bonuslar + MMR + cold-start (2026-12-15)
+- `ranking.py`: etiket/boş zaman/erişim/öğrenci bonusu (doğrulama nDCG@10'a göre koordinat taraması → tag 0.2, slot 0.02, acc 0.0, stu 0.02), MMR (event vektör kosinüsü, havuz 40, λ=0.5 seçildi; λ 0.5-1.0 arası nDCG farkı <0.001), `cold_start()` (popüler+yakın tarihli, kategori-MMR). `python ranking.py` → `models/ranking.json`.
+- Ölçülen val: model nDCG@10 0.105→0.116, recall@10 0.205→0.224, kategori kapsamı@10 0.281→0.312. Test: nDCG@10 0.178→0.186, kapsam 0.334→0.388.
+- Cold-start (geçmiş silinerek simüle, 330 kullanıcı): sadece profilden model recall@10 0.208 (geçmişli 0.205 ile aynı → model geçmişten pek yararlanmıyor, profil baskın); popüler+yakın yedek 0.073, saf popülerlik 0.160. Yedek kategori kapsamı yüksek (0.85) ama isabeti düşük; sadece profili tamamen boş kullanıcıda kullanılır.
+
+## Adım 4 — değerlendirme (2026-12-15)
+- `evaluate.py` → `docs/YANKI_OLCUMLER.md` (3 seed ort±std; popülerlik, SQL yedek [recommend_events'in Python karşılığı], two-tower, +bonus+MMR). Zamana göre %80/10/10, kategori kapsamı dahil.
+- Sonuç (recall@10 / nDCG@10): val pop 0.160/0.067, SQL 0.140/0.073, two-tower 0.193/0.099, +bonus+MMR 0.203/0.105. Test pop 0.359/0.181, SQL 0.342/0.196, two-tower 0.338/0.169, +bonus+MMR 0.346/0.181. Yani doğrulamada model popülerliği geçiyor ama testte popülerlik ve SQL yedekle başa baş/biraz üstünde; model bariz üstünlük göstermiyor. Kategori kapsamı: model 0.28-0.40, SQL 0.79-0.81, pop 0.63.
+- Not: test kesiminde pop/SQL güncel (t_test'e kadar) veriyi kullanıyor, model val kesiminde eğitildi ve yeniden eğitilmedi. Gerçek (10-20 kişilik) veriyle doğrulama ekip testinden sonra yapılacak.
+
+## Adım 5-6 — FastAPI servisi (2026-12-15)
+- `service.py`: `POST /recommend` (RECOMMENDER_URL sözleşmesi: `{"event_ids":[...]}`, `Authorization: Bearer $API_TOKEN`), `GET /health`. 3 yol: CSV'deki kullanıcı (profil+geçmiş+bonus+MMR), yeni kullanıcı (istekteki interests/interest_tags'ten profil, geçmiş yok), profili boş (cold_start popüler+yakın). Bilinmeyen event id'leri sona eklenir. Veri şimdilik yerel `data/` CSV (karar); Supabase bağlantısı sonra.
+- Çalıştır: `API_TOKEN=gizli uvicorn service:app --port 8000`. Ölçülen: 4 durum + yetkisiz (401) elle denendi; 60 adaylı istek ortalama 2.3 ms (maks 3 ms), 5 sn sınırının çok altında. Not: gerçek DB'deki event id'leri CSV'dekilerle eşleşmez; Supabase veri kaynağı eklenene kadar canlıda model değil sıra sonu davranışı çalışır.
+- Adım 6: `docs/YANKI_ML_TODO_TUGRA.md`'deki alan adları ve şekiller (dislikes, budget_min/max, free_time, birth_year, is_student, prefers_accessible, age_limit, attended, rating) kodda aynen kullanıldı; değişiklik gerekmedi. Hâlâ Tuğra'da bekleyen: migration + recommendations kesin filtreleri.
+- Bağımlılık: fastapi (izinli) kuruldu; `uvicorn` (sunucu) ortamda hazırdı, kullanıldı — onay istendi.
+
+## Adım 7 — elle yazılan LLM örnekleri (2026-12-15)
+- `llm_data/` : `schema.py` (çıktı şeması, tarih kuralları, kategori/alt tür sözlüğü), `hand_filters.py` (181 filtre örneği: 83 TR, 20 karaktersiz TR, 78 EN; 20'si filtresiz mesaj), `hand_tags.py` (110 etiketleme örneği: 57 TR, 10 karaktersiz, 43 EN; STANDUP etiketsiz), `build_handwritten.py` → `handwritten.jsonl` (291 örnek). Çalıştır: `python llm_data/build_handwritten.py` (etiket/tarih/tekrar doğrulaması yapar).
+- Örnekleri kullanıcı kararıyla ben (Claude) yazdım, ekip kontrolü YOK (rapordaki "her örnek ekip üyesince kontrol edilir" cümlesi adım 14'te düzeltilmeli). Tarihler sembolik yazılıp koddan çözüldü (hesap hatası olmasın). Şema kararları: etiketler yalnızca README alt türleri; "ucuz" belirsiz olduğu için örneklerde yok; tek semt alanı; saat dilimi (akşam) yok sayılır.
+
+## Adım 8 — LLM verisi 1.000 örnek, 80/10/10 (2026-12-15)
+- Karma yöntem (karar): 291 elle + 263 doğrudan benim yazdığım çeşitleme (`gen_filters.py` 154, `gen_tags.py` 108; uzun/konuşma dili/yanıltıcı açıklamalar) + 446 şablon (`gen_template.py`: benim yazdığım ifade havuzları kodla birleştiriliyor). Hiçbiri insan kontrolünden geçmedi (kullanıcı kararı).
+- `python llm_data/make_splits.py` → `llm_data/train.jsonl` 800, `val.jsonl` 100, `test.jsonl` 100 (test = sadece elle yazılanlar, görev×dil tabakalı: 63 filtre + 37 etiket). Tarih/etiket sözlüğü/tekrar doğrulaması yapılıyor; `source` alanı hand/llm_direct/llm_template.
+- Not: şablon cümleleri bazen telgraf üslubu ("Şişli'de etkinlik 400 liraya kadar istiyorum"); test sadece elle yazılanlar olduğu için ölçüm buna bağlı değil.
+
+## Adım 9-10 hazırlık (2026-12-16)
+- Kararlar: Qwen3.5-2B vs Llama-3.2-3B-Instruct (6 GB laptop RTX 3060, 4-bit QLoRA), HF yığını (transformers, peft, bitsandbytes, accelerate) onaylı; dosyalar `yankı` dalıyla dizüstüne gidecek.
+- `llm_common.py` (istem, JSON ayrıştırma, metrikler, kurallı karşılaştırma = backend fallbackFilters'ın Python'u), `llm_train.py` (QLoRA r16, 3 epoch, lr 2e-4, val loss ile en iyi epoch; test=elle yazılan 100; sonuç `<out>/results.json`, `--eval-only` zero-shot). GPU'da henüz çalıştırılmadı.
+- Kurallı karşılaştırma ölçüldü (test): filtre tam doğruluk 0.095, kategori 0.762, tarih 0.603, semt 0.794, etiket 0.492; etiketleme kategori doğruluğu 0.486, etiket F1 0.596 (P 1.0, R 0.424).
+
+## Adım 11 — asistan akışı (2026-12-16)
+- `assistant.py` + `service.py`'de `POST /assistant` (YANKI_MODEL.md bölüm 3 sözleşmesi). Akış: LLM filtre (LLM_BASE/LLM_ADAPTER yoksa veya JSON geçersizse anahtar kelime) → kod süzer (sonuç yoksa semt, sonra tarih gevşer) → öneri servisi sıralar (en fazla 3) → LLM kısa cevap (LLM yoksa şablon). Dil: sezgisel TR/EN tespiti, veri setindeki 635 filtre mesajında %98.7 doğru.
+- Elle denendi (LLM'siz): 6 mesaj, 2-47 ms. LLM yolu GPU'da henüz denenmedi. Kurallı yedek İngilizce mesajlarda kategori bulamıyor (backend'le aynı davranış).

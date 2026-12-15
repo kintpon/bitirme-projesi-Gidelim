@@ -1,0 +1,127 @@
+"""Yankı ML servisi (FastAPI). RECOMMENDER_URL sözleşmesi: docs/YANKI_MODEL.md bölüm 2.
+
+Çalıştırma:  API_TOKEN=gizli uvicorn service:app --port 8000
+Veri kaynağı şimdilik yerel CSV (data/); Supabase bağlantısı sonra eklenecek. Bilinmeyen event id'leri
+modelde yok, bu yüzden sıralamanın sonuna adayların kendi sırasıyla eklenir.
+"""
+import os
+import time
+from contextlib import asynccontextmanager
+
+import numpy as np
+import pandas as pd
+import torch
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel
+
+from ranking import KEYS, bonus_parts, cold_start, load_model, mmr
+import json
+
+from recsys_data import CATS, Data, multihot
+import assistant
+
+ST = {}
+
+
+@asynccontextmanager
+async def lifespan(app):
+    D = Data()
+    model, uf, ef, pop = load_model(D)
+    cfg = json.load(open("models/ranking.json"))
+    now = D.it.created_at.max() + pd.Timedelta(1, "s")
+    W, _ = D.weights(now)
+    with torch.no_grad():
+        V = model.event_vecs(ef)
+        Wt = torch.as_tensor(W)
+        hist = (Wt @ V) / Wt.abs().sum(1, keepdim=True).clamp(min=1)
+        S_all = (model.user_vecs(uf, hist) @ V.T).numpy()
+        ST.update(D=D, model=model, uf=uf, V=V, Vn=V.numpy(), S=S_all, pop=pop, cfg=cfg, now=now,
+                  parts=bonus_parts(D), uidx={u: i for i, u in enumerate(D.pr.user_id)},
+                  eidx={int(i): k for k, i in enumerate(D.ev.id)}, has_hist=(W != 0).any(1))
+    assistant.load_llm()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+TOKEN = os.environ.get("API_TOKEN", "")
+
+
+def check_auth(authorization):
+    if TOKEN and authorization != f"Bearer {TOKEN}":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+class RecReq(BaseModel):
+    user_id: str
+    limit: int = 10
+    interests: list[str] = []
+    interest_tags: list[str] = []
+    candidate_event_ids: list[int] = []
+
+
+def recommend(req: RecReq):
+    D, cfg = ST["D"], ST["cfg"]
+    cand_ids = list(dict.fromkeys(req.candidate_event_ids))
+    known = [i for i in cand_ids if i in ST["eidx"]]
+    rest = [i for i in cand_ids if i not in ST["eidx"]]
+    k = max(1, min(req.limit, 50))
+    cand_idx = np.array([ST["eidx"][i] for i in known], int)
+    if len(cand_idx):
+        u = ST["uidx"].get(req.user_id)
+        parts = ST["parts"]
+        if u is not None:                                            # CSV'deki (sentetik) kullanıcı: tam profil + geçmiş
+            s = ST["S"][u] + sum(cfg["bonus"][b] * parts[b][u] for b in KEYS)
+            ranked = mmr(s, cand_idx, lambda i: ST["Vn"][i] @ ST["Vn"][i].T, cfg["lambda"], k)
+        elif req.interests or req.interest_tags:                     # yeni kullanıcı: istekteki ilgi/etiketten profil
+            x = ST["uf"].mean(0, keepdim=True).clone()
+            x[0, :len(CATS)] = torch.as_tensor(multihot([req.interests], CATS)[0])
+            t0 = 2 * len(CATS)
+            x[0, t0:t0 + len(D.tags)] = torch.as_tensor(multihot([req.interest_tags], D.tags)[0])
+            with torch.no_grad():
+                s = (ST["model"].user_vecs(x, torch.zeros(1, 64)) @ ST["V"].T).numpy()[0]
+            tagm = (multihot([req.interest_tags], D.tags) @ multihot(D.ev_tags_l, D.tags).T)[0] > 0
+            s = s + cfg["bonus"]["tag"] * tagm
+            ranked = mmr(s, cand_idx, lambda i: ST["Vn"][i] @ ST["Vn"][i].T, cfg["lambda"], k)
+        else:                                                        # profil boş: popüler + yakın tarihli, çeşitli
+            row = np.zeros(D.E, bool)
+            row[cand_idx] = True
+            ranked = cold_start(D, ST["pop"], row, k, cfg["lambda"], ST["now"])
+        out = [int(D.ev.id[i]) for i in ranked]
+    else:
+        out = []
+    out += [i for i in known if i not in out] + rest             # model dışı adaylar sona
+    return out[:k]
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "events": len(ST["eidx"]), "users": len(ST["uidx"])}
+
+
+@app.post("/recommend")
+def recommend_endpoint(req: RecReq, authorization: str | None = Header(default=None)):
+    check_auth(authorization)
+    return {"event_ids": recommend(req)}
+
+
+class AssistantReq(BaseModel):
+    user_id: str = ""
+    message: str
+    history: list[dict] = []
+    interests: list[str] = []
+    interest_tags: list[str] = []
+    today: str
+    events: list[dict] = []
+
+
+def rank_ids(user_id, interests, interest_tags, ids, k):
+    if not ids:
+        return []
+    return recommend(RecReq(user_id=user_id, limit=k, interests=interests, interest_tags=interest_tags, candidate_event_ids=ids))
+
+
+@app.post("/assistant")
+def assistant_endpoint(req: AssistantReq, authorization: str | None = Header(default=None)):
+    check_auth(authorization)
+    out = assistant.answer(req.model_dump(), rank_ids)
+    return {"reply": out["reply"], "event_ids": out["event_ids"][:3]}
