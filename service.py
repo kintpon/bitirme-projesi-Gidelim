@@ -125,3 +125,17 @@ def assistant_endpoint(req: AssistantReq, authorization: str | None = Header(def
     check_auth(authorization)
     out = assistant.answer(req.model_dump(), rank_ids)
     return {"reply": out["reply"], "event_ids": out["event_ids"][:3]}
+
+
+class TagReq(BaseModel):
+    name: str
+    description: str = ""
+
+
+@app.post("/tag")
+def tag_endpoint(req: TagReq, authorization: str | None = Header(default=None)):
+    """Sadece öneri döner; yayından önce ekip onayı gerekir (tagging.py suggest/apply)."""
+    check_auth(authorization)
+    from tagging import suggest
+    cat, tags, src = suggest(req.name, req.description)
+    return {"category": cat, "tags": tags, "source": src, "approved": False}

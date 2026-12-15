@@ -60,3 +60,7 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 ## Adım 11 — asistan akışı (2026-12-16)
 - `assistant.py` + `service.py`'de `POST /assistant` (YANKI_MODEL.md bölüm 3 sözleşmesi). Akış: LLM filtre (LLM_BASE/LLM_ADAPTER yoksa veya JSON geçersizse anahtar kelime) → kod süzer (sonuç yoksa semt, sonra tarih gevşer) → öneri servisi sıralar (en fazla 3) → LLM kısa cevap (LLM yoksa şablon). Dil: sezgisel TR/EN tespiti, veri setindeki 635 filtre mesajında %98.7 doğru.
 - Elle denendi (LLM'siz): 6 mesaj, 2-47 ms. LLM yolu GPU'da henüz denenmedi. Kurallı yedek İngilizce mesajlarda kategori bulamıyor (backend'le aynı davranış).
+
+## Adım 12 — etiketleme + ekip onayı (2026-12-16)
+- `tagging.py`: `suggest etkinlikler.csv` → `etiket_onerileri.csv` (önerilen kategori/etiket, boş `onay`/`onaylayan`), ekip CSV'yi doldurur, `apply` → `etkinlikler_etiketli.csv` (sadece onaylı + onaylayanı yazılı satırlar değişir; Supabase'e CSV içe aktarma). Servis: `POST /tag` sadece öneri döner (`approved: false`). Sözlük dışı kategori/etiket elenir.
+- Denendi (LLM'siz, anahtar kelime): 4 satırlık örnek CSV'de suggest→onay→apply akışı çalıştı; anahtar kelime "seramik"i elsanatı'na eşleyemiyor (beklenen, LLM gelince ölçülecek).
