@@ -25,6 +25,8 @@ backend/
                                         interest_tags, student_discount/accessible, fiyat filtresi, öneri silme, yorum düzenleme
       20261216000001_v3_preferences_age_limit.sql
                                         profil tercihleri, events.age_limit, yaş filtresi, öneri sert filtreleri, v_training_interactions
+      20261216000002_v3_hide_18plus_without_birth_year.sql
+                                        birth_year boşken 18+ etkinliklerin gizlenmesi
     seed.sql                            20 örnek etkinlik (tarihler çalıştırılan güne göre)
     functions/
       delete-account/   hesabı + tüm verileri siler
@@ -88,8 +90,8 @@ Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
   - `birth_year` (`smallint null`, `1900` ile içinde bulunulan yıl arasında; yaş hesabı `user_age(birth_year) = extract(year from today_tr()) - birth_year`)
   - `is_student` (`boolean`, varsayılan `false`)
   - `prefers_accessible` (`boolean`, varsayılan `false`; yalnızca "erişilebilir mekânları öne çıkar" tercihi)
-- **Yaş filtresi (`search_events`):** Giriş yapmış kullanıcının `birth_year` değeri doluysa `age_limit > yaş` olan etkinlikler otomatik elenir; giriş yapmamış çağrılarda ya da `birth_year` boşsa filtre uygulanmaz.
-- **Sert filtreler (`recommend_events`, `recommendations`, `assistant`):** Aday etkinlikler `disliked_categories` dışından, `budget_max` doluysa `price <= budget_max` ve yaş biliniyorsa `age_limit is null or age_limit <= age` kurallarıyla süzülür.
+- **Yaş filtresi (`search_events`):** Giriş yapmış kullanıcının `birth_year` değeri doluysa `age_limit > yaş` olan etkinlikler otomatik elenir; `birth_year` boşsa (veya giriş yapmamış çağrıda) `18+` (`age_limit >= 18`) etkinlikler sunucu tarafında gizlenir.
+- **Sert filtreler (`recommend_events`, `recommendations`, `assistant`):** Aday etkinlikler `disliked_categories` dışından, `budget_max` doluysa `price <= budget_max` ve yaş kuralıyla (`age_limit is null or age_limit <= coalesce(age, 17)`) süzülür.
 - **`recommendations` ve `assistant` isteklerindeki `profile` nesnesi:**
 
 ```json

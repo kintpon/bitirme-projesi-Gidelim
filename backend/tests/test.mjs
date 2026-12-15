@@ -37,6 +37,7 @@ for (const f of [
   "migrations/20261202000004_notifications.sql",
   "migrations/20261208000001_v2_filters_subinterests_group_delete.sql",
   "migrations/20261216000001_v3_preferences_age_limit.sql",
+  "migrations/20261216000002_v3_hide_18plus_without_birth_year.sql",
   "seed.sql",
 ]) {
   try {
@@ -132,6 +133,7 @@ await test("kullanıcı adı tek olmalı", async () => {
 console.log("\nEtkinlikler");
 await test("liste: sadece gelecek etkinlikler, tarih sırasıyla, biçimler doğru", async () => {
   await as(A);
+  await q("update profiles set birth_year = 1995 where id = $1", [A]); // yetişkin
   const rows = await q("select * from search_events()");
   assert.equal(rows.length, 18);
   assert.match(rows[0].date, /^\d{4}-\d{2}-\d{2}$/);
@@ -139,9 +141,11 @@ await test("liste: sadece gelecek etkinlikler, tarih sırasıyla, biçimler doğ
   const dates = rows.map((r) => r.date);
   assert.deepEqual([...dates].sort(), dates);
 });
-await test("giriş yapmadan da etkinlik listelenir", async () => {
+await test("giriş yapmadan da etkinlik listelenir (18+ gizli)", async () => {
   await as(null);
-  assert.equal((await q("select * from search_events()")).length, 18);
+  const rows = await q("select age_limit from search_events()");
+  assert.equal(rows.length, 15);
+  assert.ok(rows.every((r) => r.age_limit === null || r.age_limit < 18));
 });
 await test("#caz sadece etikete bakar", async () => {
   await as(A);
@@ -456,7 +460,7 @@ await test("yeni kullanıcı (geçmişsiz, ilgisiz) da öneri alır", async () =
 });
 await test("interest_tags güncelleme + temizleme + recommend_events önceliği ve çeşitlilik", async () => {
   await as(D);
-  await q("update profiles set interests = '{KONSER}', interest_tags = '{#Rock, rock}' where id = $1", [D]);
+  await q("update profiles set birth_year = 1998, interests = '{KONSER}', interest_tags = '{#Rock, rock}' where id = $1", [D]);
   const p = await one("select interest_tags from profiles where id = $1", [D]);
   assert.deepEqual(p.interest_tags, ["rock"]);
   // Başkasının interest_tags'i güncellenemez
@@ -534,27 +538,31 @@ await test("kullanıcı başkasının profil tercihlerini değiştiremez", async
   await as(D);
   assert.equal((await one("select budget_max from profiles where id = $1", [D])).budget_max, 500);
 });
-await test("search_events yaş filtresi: 18 altı elenir; yetişkin, birth_year null ve anonim hepsini görür", async () => {
+await test("search_events yaş filtresi: 18 altı, birth_year null ve anonim 18+'ı göremez; yetişkin hepsini görür", async () => {
   const curYear = Number((await one("select extract(year from today_tr())::int y")).y);
-  // Anonim çağrı: 18+ etkinlikler dahil 18 yaklaşan etkinlik
+  // Anonim çağrı: 18+ etkinlikler gizlenir (15 etkinlik)
   await as(null);
   const anonRows = await q("select id, age_limit from search_events()");
-  assert.equal(anonRows.length, 18);
-  assert.equal(anonRows.filter((r) => r.age_limit === 18).length, 3);
-  // birth_year null olan kullanıcı (A): filtre uygulanmaz
-  await as(A);
-  assert.equal((await q("select id from search_events()")).length, 18);
+  assert.equal(anonRows.length, 15);
+  assert.ok(anonRows.every((r) => r.age_limit === null || r.age_limit < 18));
+  // birth_year null olan kullanıcı (B): 18+ etkinlikler gizlenir (15 etkinlik)
+  await as(B);
+  const noBirthRows = await q("select id, age_limit from search_events()");
+  assert.equal(noBirthRows.length, 15);
+  assert.ok(noBirthRows.every((r) => r.age_limit === null || r.age_limit < 18));
   // 16 yaşında kullanıcı (C): age_limit = 18 olan 3 etkinlik elenir
   await as(C);
   await q("update profiles set birth_year = $1 where id = $2", [curYear - 16, C]);
   const teenRows = await q("select id, age_limit from search_events()");
   assert.equal(teenRows.length, 15);
   assert.ok(teenRows.every((r) => r.age_limit === null || r.age_limit <= 16));
-  // 22 yaşında kullanıcı (D): hepsini görür
+  // 22 yaşında kullanıcı (D): 18+ dahil hepsini görür
   await as(D);
-  assert.equal((await q("select id from search_events()")).length, 18);
+  const adultRows = await q("select id, age_limit from search_events()");
+  assert.equal(adultRows.length, 18);
+  assert.equal(adultRows.filter((r) => r.age_limit === 18).length, 3);
 });
-await test("recommend_events üç sert filtre: disliked_categories, budget_max ve age_limit", async () => {
+await test("recommend_events üç sert filtre: disliked_categories, budget_max ve age_limit (birth_year null dahil)", async () => {
   const curYear = Number((await one("select extract(year from today_tr())::int y")).y);
   await as(C);
   await q(
@@ -569,8 +577,13 @@ await test("recommend_events üç sert filtre: disliked_categories, budget_max v
   assert.ok(recs.every((r) => !["SPOR", "FESTIVAL"].includes(r.category)));
   assert.ok(recs.every((r) => r.price <= 400));
   assert.ok(recs.every((r) => r.age_limit === null || r.age_limit <= 16));
-  // Temizle ki sonraki testler etkilenmesin
+  // birth_year null iken de 18+ etkinlikler önerilmez
   await q("update profiles set disliked_categories = '{}', budget_max = null, birth_year = null where id = $1", [C]);
+  const recsNoBirth = await q(
+    "select e.age_limit from recommend_events(20) r join events e on e.id = r.event_id"
+  );
+  assert.ok(recsNoBirth.length > 0);
+  assert.ok(recsNoBirth.every((r) => r.age_limit === null || r.age_limit < 18));
 });
 await test("v_training_interactions: attended, rating, profil tercihleri ve yaş (sadece service_role)", async () => {
   await as(A);

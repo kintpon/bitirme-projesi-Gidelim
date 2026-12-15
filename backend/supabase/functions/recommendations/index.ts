@@ -95,7 +95,7 @@ Deno.serve(async (req) => {
       !goingSet.has(e.id as number) &&
       !dislikedSet.has(e.category as string) &&
       (userProfile.budget_max === null || (e.price as number) <= userProfile.budget_max) &&
-      (userProfile.age === null || e.age_limit === null || (e.age_limit as number) <= userProfile.age)
+      (e.age_limit === null || (e.age_limit as number) <= (userProfile.age ?? 17))
     )
     .map((e) => e.id as number);
   const candidateSet = new Set(candidates);
