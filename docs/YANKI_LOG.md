@@ -67,3 +67,7 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 
 ## Adım 13 — Kübra notu (2026-12-16)
 - `docs/YANKI_KUBRA_ASISTAN.md`: `AssistantRepository.reply()`'ı `assistant` Edge Function'a bağlama (history son 10, event_ids kartları sıralı, dil = mesaj dili, hata → yerel yedek). Android koduna dokunulmadı. Bekleyen: Kübra'nın bağlaması; LLM süre ölçümü (adım 9-10).
+
+## Adım 14 — rapor güncellemesi (kısmi, 2026-12-16)
+- `docs/YANKI_RAPOR_GUNCELLEME.md`: 3.6.4/3.6.5/3.7.5 için düzeltilecek cümleler (özellikle LLM verisinin Claude tarafından yazıldığı ve kontrol edilmediği), öneri sonuç tablosu, LLM tablosu (kurallı satır dolu, Qwen/Llama BEKLİYOR).
+- Bekleyen: adım 9-10 (dizüstü GPU) → LLM satırları + asistan gecikmesi; Tuğra migration; Kübra bağlama.
