@@ -64,3 +64,6 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 ## Adım 12 — etiketleme + ekip onayı (2026-12-16)
 - `tagging.py`: `suggest etkinlikler.csv` → `etiket_onerileri.csv` (önerilen kategori/etiket, boş `onay`/`onaylayan`), ekip CSV'yi doldurur, `apply` → `etkinlikler_etiketli.csv` (sadece onaylı + onaylayanı yazılı satırlar değişir; Supabase'e CSV içe aktarma). Servis: `POST /tag` sadece öneri döner (`approved: false`). Sözlük dışı kategori/etiket elenir.
 - Denendi (LLM'siz, anahtar kelime): 4 satırlık örnek CSV'de suggest→onay→apply akışı çalıştı; anahtar kelime "seramik"i elsanatı'na eşleyemiyor (beklenen, LLM gelince ölçülecek).
+
+## Adım 13 — Kübra notu (2026-12-16)
+- `docs/YANKI_KUBRA_ASISTAN.md`: `AssistantRepository.reply()`'ı `assistant` Edge Function'a bağlama (history son 10, event_ids kartları sıralı, dil = mesaj dili, hata → yerel yedek). Android koduna dokunulmadı. Bekleyen: Kübra'nın bağlaması; LLM süre ölçümü (adım 9-10).
