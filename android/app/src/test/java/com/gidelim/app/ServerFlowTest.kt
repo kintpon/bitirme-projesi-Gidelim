@@ -19,8 +19,7 @@ import java.time.LocalDate
 class ServerFlowTest {
 
     // Sunucuya ne gönderildiğini kaydeden sahte sunucu
-    private class RecordingApi : EventApi {
-        val fake = FakeEventApi()
+    private class RecordingApi(val fake: FakeEventApi = FakeEventApi()) : EventApi by fake {
         var lastParams: SearchParams? = null
         override suspend fun search(params: SearchParams): List<Event> { lastParams = params; return fake.search(params) }
         override suspend fun getEvents(ids: List<Int>) = fake.getEvents(ids)
@@ -30,7 +29,12 @@ class ServerFlowTest {
     }
 
     // İnternet yokmuş gibi her çağrıda hata veren sunucu
-    private class OfflineApi : EventApi {
+    private class OfflineApi : EventApi by FakeEventApi() {
+        override suspend fun myGoing(): List<Event> = throw java.io.IOException("offline")
+        override suspend fun setGoing(eventId: Int, going: Boolean): Unit = throw java.io.IOException("offline")
+        override suspend fun pendingAttendance(): List<Event> = throw java.io.IOException("offline")
+        override suspend fun myAttended(): List<Event> = throw java.io.IOException("offline")
+        override suspend fun myReviews(): List<Review> = throw java.io.IOException("offline")
         override suspend fun search(params: SearchParams): List<Event> = throw java.io.IOException("offline")
         override suspend fun getEvents(ids: List<Int>): List<Event> = throw java.io.IOException("offline")
         override suspend fun recommendations(limit: Int): List<Int> = throw java.io.IOException("offline")
@@ -42,6 +46,24 @@ class ServerFlowTest {
         val old = EventRepository.api
         EventRepository.api = api
         try { return block() } finally { EventRepository.api = old }
+    }
+
+    @Test
+    fun internetYokken_gidiyorumDegismez_kayitlarKalir() {
+        val online = FakeEventApi()
+        withApi(online) {
+            preloadFakeEvents()
+            EventRepository.clearUserData()
+            runSync { EventRepository.setGoing(3, true) }
+        }
+        withApi(OfflineApi()) {
+            val failed = try { runSync { EventRepository.setGoing(3, false) }; false } catch (e: java.io.IOException) { true }
+            assertTrue(failed)
+            assertTrue(EventRepository.isGoing(3))      // değişmedi
+            runSync { EventRepository.refreshMyEventsQuietly() }
+            assertTrue(EventRepository.isGoing(3))      // yenileme olmadı, eldeki kaldı
+        }
+        EventRepository.clearUserData()
     }
 
     @Test
@@ -157,7 +179,6 @@ class ServerFlowTest {
             override suspend fun recommendations(limit: Int) = listOf(6, 13, 2) // 13 geçmiş etkinlik
         }
         withApi(api) {
-            com.gidelim.app.data.ProfileRepository.setPreferences(student = false, accessible = false)
             val recs = runSync { EventRepository.getRecommendedEvents() }
             assertEquals(listOf(6, 2), recs.map { it.id })
         }

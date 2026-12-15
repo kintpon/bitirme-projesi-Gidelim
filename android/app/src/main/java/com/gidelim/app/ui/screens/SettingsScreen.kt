@@ -21,7 +21,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +38,6 @@ import com.gidelim.app.R
 import com.gidelim.app.data.AuthRepository
 import com.gidelim.app.data.EventRepository
 import com.gidelim.app.data.LocationRepository
-import com.gidelim.app.data.ProfileRepository
 import com.gidelim.app.data.SettingsRepository
 import kotlinx.coroutines.launch
 
@@ -50,6 +48,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenTheme: () -> Unit,
     onEditInterests: () -> Unit,
+    onEditPreferences: () -> Unit,
     onLogout: () -> Unit,
     onAccountDeleted: () -> Unit,
     modifier: Modifier = Modifier
@@ -134,27 +133,17 @@ fun SettingsScreen(
             }
         }
 
-        // Kayıtta seçilen tercihler
+        // Öneri tercihleri (bütçe, sevmediğin türler, boş zaman, doğum yılı, öğrenci, erişilebilir mekân)
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = colors.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column {
-                SwitchRow(
-                    title = stringResource(R.string.pref_student),
-                    subtitle = stringResource(R.string.pref_student_desc),
-                    checked = ProfileRepository.isStudent,
-                    onChange = { ProfileRepository.setPreferences(it, ProfileRepository.prefersAccessible) }
-                )
-                HorizontalDivider(color = colors.outline, modifier = Modifier.padding(horizontal = 16.dp))
-                SwitchRow(
-                    title = stringResource(R.string.pref_accessible),
-                    subtitle = stringResource(R.string.pref_accessible_desc),
-                    checked = ProfileRepository.prefersAccessible,
-                    onChange = { ProfileRepository.setPreferences(ProfileRepository.isStudent, it) }
-                )
-            }
+            SettingsRow(
+                title = stringResource(R.string.settings_prefs),
+                subtitle = stringResource(R.string.settings_prefs_desc),
+                onClick = onEditPreferences
+            )
         }
 
         // Hesap
@@ -288,24 +277,6 @@ fun SettingsScreen(
             },
             dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(stringResource(R.string.common_cancel)) } }
         )
-    }
-}
-
-// Açılıp kapanan ayar satırı: başlık + soluk açıklama + sağda anahtar
-@Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

@@ -102,8 +102,9 @@ fun EventDetailScreen(
         return
     }
 
-    // "Gidiyorum" bilgisi EventRepository'de tutuluyor.
+    // "Gidiyorum" bilgisi EventRepository'de tutuluyor (sunucuya yazılır).
     val going = EventRepository.isGoing(event.id)
+    val action = rememberServerAction()
     var showGroupPicker by remember { mutableStateOf(false) }
     var proposedTo by remember { mutableStateOf<String?>(null) } // "Kampüs Ekibi grubuna önerildi." mesajı
     var showReview by remember { mutableStateOf(false) }
@@ -263,13 +264,16 @@ fun EventDetailScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
-                                    EventRepository.answerAttendance(event.id, true)
-                                    showReview = true
+                                    action.run(onSuccess = { showReview = true }) {
+                                        EventRepository.answerAttendance(event.id, true)
+                                    }
                                 },
+                                enabled = !action.busy,
                                 modifier = Modifier.weight(1f)
                             ) { Text(stringResource(R.string.attend_yes)) }
                             OutlinedButton(
-                                onClick = { EventRepository.answerAttendance(event.id, false) },
+                                onClick = { action.run { EventRepository.answerAttendance(event.id, false) } },
+                                enabled = !action.busy,
                                 modifier = Modifier.weight(1f)
                             ) { Text(stringResource(R.string.attend_no), color = colors.onSurface) }
                         }
@@ -306,14 +310,16 @@ fun EventDetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (going) {
                         OutlinedButton(
-                            onClick = { EventRepository.setGoing(event.id, false) },
+                            onClick = { action.run { EventRepository.setGoing(event.id, false) } },
+                            enabled = !action.busy,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(stringResource(R.string.event_going_state), color = colors.onSurface)
                         }
                     } else {
                         Button(
-                            onClick = { EventRepository.setGoing(event.id, true) },
+                            onClick = { action.run { EventRepository.setGoing(event.id, true) } },
+                            enabled = !action.busy,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(stringResource(R.string.event_going))

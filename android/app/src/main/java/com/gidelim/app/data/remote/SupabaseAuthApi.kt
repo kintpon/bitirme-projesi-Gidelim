@@ -4,6 +4,9 @@ import com.gidelim.app.data.AuthApi
 import com.gidelim.app.data.AuthError
 import com.gidelim.app.data.AuthException
 import com.gidelim.app.data.AuthRepository
+import com.gidelim.app.data.Category
+import com.gidelim.app.data.FreeTime
+import com.gidelim.app.data.UserPreferences
 import com.gidelim.app.data.RemoteProfile
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -27,6 +30,13 @@ private data class ProfileDto(
     val bio: String = "",
     val interests: List<String> = emptyList(),
     @SerialName("interest_tags") val interestTags: List<String> = emptyList(),
+    @SerialName("budget_min") val budgetMin: Int? = null,
+    @SerialName("budget_max") val budgetMax: Int? = null,
+    @SerialName("disliked_categories") val dislikedCategories: List<String> = emptyList(),
+    @SerialName("free_time") val freeTime: List<String> = emptyList(),
+    @SerialName("birth_year") val birthYear: Int? = null,
+    @SerialName("is_student") val isStudent: Boolean = false,
+    @SerialName("prefers_accessible") val prefersAccessible: Boolean = false,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("invite_code") val inviteCode: String = ""
 )
@@ -39,6 +49,18 @@ private data class InterestsUpdate(
 
 @Serializable
 private data class ProfileUpdate(val name: String, val username: String, val bio: String)
+
+// Öneri tercihleri. null bütçe = sınır yok (null olarak gönderilir).
+@Serializable
+private data class PreferencesUpdate(
+    @SerialName("budget_min") val budgetMin: Int?,
+    @SerialName("budget_max") val budgetMax: Int?,
+    @SerialName("disliked_categories") val dislikedCategories: List<String>,
+    @SerialName("free_time") val freeTime: List<String>,
+    @SerialName("birth_year") val birthYear: Int?,
+    @SerialName("is_student") val isStudent: Boolean,
+    @SerialName("prefers_accessible") val prefersAccessible: Boolean
+)
 
 // avatar_url = null gönderilince fotoğraf kaldırılmış olur
 @Serializable
@@ -107,7 +129,19 @@ class SupabaseAuthApi : AuthApi {
         val uid = db.auth.currentUserOrNull()?.id ?: return@call null
         db.from("profiles").select { filter { eq("id", uid) } }
             .decodeSingleOrNull<ProfileDto>()
-            ?.let { RemoteProfile(it.name, it.username, it.bio, it.interests, it.avatarUrl?.takeIf { u -> u.isNotBlank() }, it.inviteCode, it.interestTags) }
+            ?.let { RemoteProfile(
+                    it.name, it.username, it.bio, it.interests,
+                    it.avatarUrl?.takeIf { u -> u.isNotBlank() }, it.inviteCode, it.interestTags,
+                    UserPreferences(
+                        budgetMin = it.budgetMin,
+                        budgetMax = it.budgetMax,
+                        disliked = it.dislikedCategories.mapNotNull { n -> Category.entries.find { c -> c.name == n } }.toSet(),
+                        freeTime = it.freeTime.mapNotNull { n -> FreeTime.entries.find { f -> f.name == n } }.toSet(),
+                        birthYear = it.birthYear,
+                        isStudent = it.isStudent,
+                        prefersAccessible = it.prefersAccessible
+                    )
+                ) }
     }
 
     override suspend fun saveInterests(categories: List<String>, tags: List<String>) = call {
@@ -121,6 +155,23 @@ class SupabaseAuthApi : AuthApi {
     override suspend fun updateProfile(name: String, username: String, bio: String) = call {
         val uid = db.auth.currentUserOrNull()?.id ?: throw AuthException(AuthError.UNKNOWN)
         db.from("profiles").update(ProfileUpdate(name, username, bio)) { filter { eq("id", uid) } }
+        Unit
+    }
+
+    // Tercihler ayrı bir istekle kaydedilir: profil düzenleme (ad, kullanıcı adı) bundan etkilenmez.
+    override suspend fun savePreferences(p: UserPreferences) = call {
+        val uid = db.auth.currentUserOrNull()?.id ?: throw AuthException(AuthError.UNKNOWN)
+        db.from("profiles").update(
+            PreferencesUpdate(
+                budgetMin = p.budgetMin,
+                budgetMax = p.budgetMax,
+                dislikedCategories = Category.entries.filter { it in p.disliked }.map { it.name },
+                freeTime = FreeTime.entries.filter { it in p.freeTime }.map { it.name },
+                birthYear = p.birthYear,
+                isStudent = p.isStudent,
+                prefersAccessible = p.prefersAccessible
+            )
+        ) { filter { eq("id", uid) } }
         Unit
     }
 

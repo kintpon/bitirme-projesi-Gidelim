@@ -13,7 +13,8 @@ data class RemoteProfile(
     val interests: List<String>,
     val avatarUrl: String? = null,
     val inviteCode: String = "",
-    val interestTags: List<String> = emptyList() // alt türler (SubInterest.tag)
+    val interestTags: List<String> = emptyList(), // alt türler (SubInterest.tag)
+    val preferences: UserPreferences = UserPreferences()
 )
 
 // Hesap işlemlerinin nereden yapıldığı. Uygulamada Supabase (remote/SupabaseAuthApi),
@@ -30,6 +31,8 @@ interface AuthApi {
     // Oturumdaki kullanıcının kimliği (UUID); giriş yapılmamışsa null
     fun currentUserId(): String?
     suspend fun updateProfile(name: String, username: String, bio: String)
+    // Öneri tercihleri (bütçe, sevilmeyen türler, boş zaman, doğum yılı, öğrenci, erişilebilir mekân)
+    suspend fun savePreferences(p: UserPreferences)
     // Profil fotoğrafını yükler (512x512 JPEG), herkese açık adresini döndürür
     suspend fun uploadAvatar(jpeg: ByteArray): String
     suspend fun removeAvatar()
@@ -58,6 +61,9 @@ class FakeAuthApi : AuthApi {
     override suspend fun updateProfile(name: String, username: String, bio: String) {
         if (username in takenUsernames) throw AuthException(AuthError.USERNAME_TAKEN)
         profile = profile?.copy(name = name, username = username, bio = bio)
+    }
+    override suspend fun savePreferences(p: UserPreferences) {
+        profile = profile?.copy(preferences = p)
     }
     override suspend fun uploadAvatar(jpeg: ByteArray): String {
         val url = "https://ornek/avatars/$FAKE_USER_ID/avatar.jpg?v=${jpeg.size}"

@@ -5,6 +5,7 @@ import com.gidelim.app.data.Event
 import com.gidelim.app.data.EventApi
 import com.gidelim.app.data.Review
 import com.gidelim.app.data.SearchParams
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
@@ -18,8 +19,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 // Sunucudan gelen etkinlik (v_events / search_events). Alan adları Tuğra'nın dokümanındaki gibi.
+// internal: birim testinde (EventDtoTest) dönüşüm denenebilsin diye.
 @Serializable
-private data class EventDto(
+internal data class EventDto(
     val id: Long,
     val name: String,
     val category: String,
@@ -37,7 +39,8 @@ private data class EventDto(
     @SerialName("rating_count") val ratingCount: Int = 0,
     // Etkinlik girilirken işaretlenir (yoksa false)
     @SerialName("student_discount") val studentDiscount: Boolean = false,
-    val accessible: Boolean = false
+    val accessible: Boolean = false,
+    @SerialName("age_limit") val ageLimit: Int? = null
 ) {
     // Bilinmeyen kategori gelirse o etkinlik atlanır (null)
     fun toEvent(): Event? {
@@ -59,7 +62,8 @@ private data class EventDto(
             accessible = accessible,
             imageUrl = imageUrl?.takeIf { it.isNotBlank() },
             ratingAvg = if (ratingCount > 0) ratingAvg else null,
-            ratingCount = ratingCount
+            ratingCount = ratingCount,
+            ageLimit = ageLimit?.takeIf { it > 0 }
         )
     }
 }
@@ -72,6 +76,19 @@ private data class ReviewDto(
     val comment: String = "",
     @SerialName("created_at") val createdAt: String = ""
 )
+
+@Serializable
+private data class GoingInsert(@SerialName("event_id") val eventId: Long)
+
+@Serializable
+private data class ReviewInsert(
+    @SerialName("event_id") val eventId: Long,
+    val rating: Int,
+    val comment: String
+)
+
+@Serializable
+private data class ReviewUpdate(val rating: Int, val comment: String)
 
 @Serializable
 private data class InteractionDto(
@@ -127,22 +144,94 @@ class SupabaseEventApi : EventApi {
         return Supabase.json.decodeFromString(RecResponse.serializer(), response.bodyAsText()).eventIds.map { it.toInt() }
     }
 
+    private fun ReviewDto.toReview() = Review(
+        eventId = eventId.toInt(),
+        author = userName,
+        rating = rating,
+        text = comment,
+        date = createdAt.take(10)
+    )
+
     override suspend fun reviews(eventId: Int): List<Review> =
         db.from("v_reviews").select {
             filter { eq("event_id", eventId.toLong()) }
             order("created_at", Order.DESCENDING)
-        }.decodeList<ReviewDto>().map {
-            Review(
-                eventId = it.eventId.toInt(),
-                author = it.userName,
-                rating = it.rating,
-                text = it.comment,
-                date = it.createdAt.take(10)
-            )
-        }
+        }.decodeList<ReviewDto>().map { it.toReview() }
 
     override suspend fun logInteractions(items: List<Pair<Int, String>>) {
         if (items.isEmpty()) return
         db.from("interactions").insert(items.map { InteractionDto(it.first.toLong(), it.second) })
+    }
+
+    // ---- Kullanıcının kendi kayıtları (docs/KUBRA_MOBIL_ENTEGRASYON.md "Gidiyorum / Katıldın mı / Yorumlar") ----
+
+    private fun uid(): String = db.auth.currentUserOrNull()?.id ?: throw IllegalStateException("NOT_LOGGED_IN")
+
+    override suspend fun myGoing(): List<Event> =
+        db.from("v_my_going").select {
+            order("date", Order.ASCENDING)
+            order("time", Order.ASCENDING)
+        }.decodeList<EventDto>().mapNotNull { it.toEvent() }
+
+    // Ekleme: user_id sunucuda oturumdan dolar. Silme: sadece kendi kaydı (güvenlik kuralı da öyle).
+    override suspend fun setGoing(eventId: Int, going: Boolean) {
+        if (going) {
+            db.from("going").insert(GoingInsert(eventId.toLong()))
+        } else {
+            val me = uid()
+            db.from("going").delete {
+                filter {
+                    eq("event_id", eventId.toLong())
+                    eq("user_id", me)
+                }
+            }
+        }
+    }
+
+    override suspend fun pendingAttendance(): List<Event> =
+        db.postgrest.rpc("pending_attendance").decodeList<EventDto>().mapNotNull { it.toEvent() }
+
+    override suspend fun answerAttendance(eventId: Int, attended: Boolean) {
+        db.postgrest.rpc("answer_attendance", buildJsonObject {
+            put("p_event_id", eventId)
+            put("p_attended", attended)
+        })
+    }
+
+    override suspend fun myAttended(): List<Event> =
+        db.from("v_my_attended").select {
+            order("date", Order.DESCENDING)
+        }.decodeList<EventDto>().mapNotNull { it.toEvent() }
+
+    override suspend fun myReviews(): List<Review> {
+        val me = uid()
+        return db.from("v_reviews").select {
+            filter { eq("user_id", me) }
+            order("created_at", Order.DESCENDING)
+        }.decodeList<ReviewDto>().map { it.toReview() }
+    }
+
+    override suspend fun addReview(eventId: Int, rating: Int, comment: String) {
+        db.from("reviews").insert(ReviewInsert(eventId.toLong(), rating, comment))
+    }
+
+    override suspend fun updateReview(eventId: Int, rating: Int, comment: String) {
+        val me = uid()
+        db.from("reviews").update(ReviewUpdate(rating, comment)) {
+            filter {
+                eq("event_id", eventId.toLong())
+                eq("user_id", me)
+            }
+        }
+    }
+
+    override suspend fun deleteReview(eventId: Int) {
+        val me = uid()
+        db.from("reviews").delete {
+            filter {
+                eq("event_id", eventId.toLong())
+                eq("user_id", me)
+            }
+        }
     }
 }

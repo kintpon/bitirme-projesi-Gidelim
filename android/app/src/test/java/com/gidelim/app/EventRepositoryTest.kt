@@ -3,6 +3,7 @@ package com.gidelim.app
 import com.gidelim.app.data.Category
 import com.gidelim.app.data.DateFilter
 import com.gidelim.app.data.EventRepository
+import com.gidelim.app.data.FakeEventApi
 import com.gidelim.app.data.FakeData
 import com.gidelim.app.data.PRICE_MAX
 import org.junit.Assert.assertEquals
@@ -98,15 +99,38 @@ class EventRepositoryTest {
         assertEquals(dates.sortedDescending(), dates)
     }
 
+    // Kullanıcı kayıtları için temiz bir sahte sunucu (Gidiyorum, Katıldın mı, yorumlar)
+    private fun freshServer(): FakeEventApi {
+        val fake = FakeEventApi()
+        EventRepository.api = fake
+        EventRepository.clearUserData()
+        preloadFakeEvents()
+        return fake
+    }
+
     @Test
-    fun gidiyorum_ekleVeCikar() {
-        EventRepository.setGoing(2, true)
+    fun gidiyorum_ekleVeCikar_sunucudaKalir() {
+        val fake = freshServer()
+        runSync { EventRepository.setGoing(2, true) }
         assertTrue(EventRepository.isGoing(2))
         assertTrue(EventRepository.getGoingEvents().any { it.id == 2 })
-        EventRepository.setGoing(2, true) // iki kez eklemek çift kayıt yapmamalı
+        runSync { EventRepository.setGoing(2, true) } // iki kez eklemek çift kayıt yapmamalı
         assertEquals(1, EventRepository.getGoingEvents().count { it.id == 2 })
-        EventRepository.setGoing(2, false)
+        // Telefondaki kopya silinse de sunucudan geri gelir
+        EventRepository.clearUserData()
+        runSync { EventRepository.refreshMyEvents() }
+        assertTrue(EventRepository.isGoing(2))
+        runSync { EventRepository.setGoing(2, false) }
         assertFalse(EventRepository.isGoing(2))
+        assertTrue(runSync { fake.myGoing() }.none { it.id == 2 })
+    }
+
+    @Test
+    fun gidiyorum_gecmisEtkinligeEklenemez() {
+        freshServer()
+        val failed = try { runSync { EventRepository.setGoing(13, true) }; false } catch (e: IllegalStateException) { true }
+        assertTrue(failed)                      // sunucu reddeder, ekran "yapılamadı" der
+        assertFalse(EventRepository.isGoing(13)) // telefonda da eklenmez
     }
 
     @Test
@@ -160,34 +184,39 @@ class EventRepositoryTest {
 
     @Test
     fun katilmadim_soruKaybolurYorumYazilamaz() {
-        EventRepository.clearUserData() // diğer testlerden bağımsız başla
-        EventRepository.setGoing(13, true)
+        val fake = freshServer()
+        fake.wentTo(13) // zamanında "Gidiyorum" demiş
+        runSync { EventRepository.refreshMyEvents() }
         assertTrue(EventRepository.isPendingAttendance(13))
-        EventRepository.answerAttendance(13, false)
+        runSync { EventRepository.answerAttendance(13, false) }
         assertFalse(EventRepository.isPendingAttendance(13))
         assertFalse(EventRepository.canReview(13))
-        EventRepository.addReview(13, 5, "olmamalı")
+        runSync { EventRepository.addReview(13, 5, "olmamalı") }
         assertFalse(EventRepository.hasReviewed(13))
+        // Sunucuda da cevaplandı: yeniden yüklenince soru gelmez
+        runSync { EventRepository.refreshMyEvents() }
+        assertFalse(EventRepository.isPendingAttendance(13))
     }
 
     @Test
     fun katildim_birKezYorumYazilir() {
-        EventRepository.clearUserData()
-        EventRepository.setGoing(14, true)
+        val fake = freshServer()
+        fake.wentTo(14)
+        runSync { EventRepository.refreshMyEvents() }
         val before = EventRepository.getReviews(14).size
-        EventRepository.answerAttendance(14, true)
+        runSync { EventRepository.answerAttendance(14, true) }
         assertTrue(EventRepository.canReview(14))
         assertTrue(EventRepository.getMyReviews().isEmpty())
-        EventRepository.addReview(14, 0, "puansız olmaz") // geçersiz puan
+        runSync { EventRepository.addReview(14, 0, "puansız olmaz") } // geçersiz puan
         assertFalse(EventRepository.hasReviewed(14))
-        EventRepository.addReview(14, 5, "  Harikaydı  ")
+        runSync { EventRepository.addReview(14, 5, "  Harikaydı  ") }
         assertTrue(EventRepository.hasReviewed(14))
         assertFalse(EventRepository.canReview(14))
         val reviews = EventRepository.getReviews(14)
         assertEquals(before + 1, reviews.size)
         assertEquals("Harikaydı", reviews.first().text) // en yeni en üstte, boşluklar silinir
         assertEquals((4 + 5) / 2.0, EventRepository.getAverageRating(14)!!, 0.001)
-        EventRepository.addReview(14, 1, "ikinci kez") // ikinci yorum eklenmez
+        runSync { EventRepository.addReview(14, 1, "ikinci kez") } // ikinci yorum eklenmez
         assertEquals(before + 1, EventRepository.getReviews(14).size)
         // Profil > Yorumların
         assertTrue(EventRepository.getMyReviews().any { it.eventId == 14 && it.rating == 5 })
@@ -198,13 +227,20 @@ class EventRepositoryTest {
 
     @Test
     fun katildiklarim_sadeceKatildimDenenler() {
-        EventRepository.clearUserData()
-        EventRepository.answerAttendance(14, true)
-        EventRepository.answerAttendance(13, false)
-        val ids = EventRepository.getAttendedEvents().map { it.id }
+        val fake = freshServer()
+        fake.wentTo(13); fake.wentTo(14)
+        runSync { EventRepository.refreshMyEvents() }
+        runSync { EventRepository.answerAttendance(14, true) }
+        runSync { EventRepository.answerAttendance(13, false) }
+        var ids = EventRepository.getAttendedEvents().map { it.id }
         assertTrue(14 in ids)
         assertFalse(13 in ids)
         assertEquals(ids.size, EventRepository.attendedCount())
+        // Başka telefondan girince de sunucudan aynısı gelir
+        EventRepository.clearUserData()
+        runSync { EventRepository.refreshMyEvents() }
+        ids = EventRepository.getAttendedEvents().map { it.id }
+        assertEquals(listOf(14), ids)
     }
 
     @Test
@@ -227,31 +263,33 @@ class EventRepositoryTest {
 
     @Test
     fun yorumDuzenleme_puanVeMetinDegisir_yeniYorumEklenmez() {
-        EventRepository.clearUserData()
-        EventRepository.setGoing(14, true)
-        EventRepository.answerAttendance(14, true)
-        EventRepository.addReview(14, 2, "fena değil")
+        val fake = freshServer()
+        fake.wentTo(14)
+        runSync { EventRepository.refreshMyEvents() }
+        runSync { EventRepository.answerAttendance(14, true) }
+        runSync { EventRepository.addReview(14, 2, "fena değil") }
         val count = EventRepository.getReviews(14).size
-        EventRepository.updateReview(14, 5, "  Tekrar düşündüm, harikaydı  ")
+        runSync { EventRepository.updateReview(14, 5, "  Tekrar düşündüm, harikaydı  ") }
         val mine = EventRepository.getMyReview(14)!!
         assertEquals(5, mine.rating)
         assertEquals("Tekrar düşündüm, harikaydı", mine.text)
         assertEquals(count, EventRepository.getReviews(14).size)        // yorum sayısı aynı
         assertEquals((4 + 5) / 2.0, EventRepository.getAverageRating(14)!!, 0.001) // ortalama güncellendi
-        EventRepository.updateReview(14, 0, "geçersiz")                  // geçersiz puan değiştirmez
+        runSync { EventRepository.updateReview(14, 0, "geçersiz") }     // geçersiz puan değiştirmez
         assertEquals(5, EventRepository.getMyReview(14)!!.rating)
-        EventRepository.updateReview(13, 4, "yorumu yok")                // yorum yoksa bir şey olmaz
+        runSync { EventRepository.updateReview(13, 4, "yorumu yok") }   // yorum yoksa bir şey olmaz
         assertNull(EventRepository.getMyReview(13))
     }
 
     @Test
     fun yorumSilme_sonraYenidenYazilabilir() {
-        EventRepository.clearUserData()
-        EventRepository.setGoing(14, true)
-        EventRepository.answerAttendance(14, true)
+        val fake = freshServer()
+        fake.wentTo(14)
+        runSync { EventRepository.refreshMyEvents() }
+        runSync { EventRepository.answerAttendance(14, true) }
         val before = EventRepository.getReviews(14).size
-        EventRepository.addReview(14, 1, "silinecek")
-        EventRepository.deleteReview(14)
+        runSync { EventRepository.addReview(14, 1, "silinecek") }
+        runSync { EventRepository.deleteReview(14) }
         assertNull(EventRepository.getMyReview(14))
         assertEquals(before, EventRepository.getReviews(14).size)
         assertEquals(4.0, EventRepository.getAverageRating(14)!!, 0.001) // sadece örnek yorum kaldı

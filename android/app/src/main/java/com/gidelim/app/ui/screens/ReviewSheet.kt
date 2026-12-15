@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,13 +39,15 @@ private val RATING_LABELS = listOf(
 
 // Yorum yazma / düzenleme paneli: 1-5 yıldız (zorunlu) + yorum (isteğe bağlı).
 // existing doluysa düzenleme: panel eski yorumla açılır, "Kaydet" ile güncellenir.
-// Gönderilince/kaydedilince ortalama puan da güncellenir.
+// Yorum sunucuya gider; gönderilince/kaydedilince ortalama puan da güncellenir.
+// Olmazsa panel açık kalır ve kısa bir "yapılamadı" mesajı çıkar.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewSheet(event: Event, onDismiss: () -> Unit, existing: Review? = null) {
     var rating by remember { mutableIntStateOf(existing?.rating ?: 0) }
     var text by remember { mutableStateOf(existing?.text ?: "") }
     val colors = MaterialTheme.colorScheme
+    val action = rememberServerAction()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -90,14 +93,16 @@ fun ReviewSheet(event: Event, onDismiss: () -> Unit, existing: Review? = null) {
 
             Button(
                 onClick = {
-                    if (existing != null) EventRepository.updateReview(event.id, rating, text)
-                    else EventRepository.addReview(event.id, rating, text)
-                    onDismiss()
+                    action.run(onSuccess = onDismiss) {
+                        if (existing != null) EventRepository.updateReview(event.id, rating, text)
+                        else EventRepository.addReview(event.id, rating, text)
+                    }
                 },
-                enabled = rating > 0,
+                enabled = rating > 0 && !action.busy,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (existing != null) stringResource(R.string.common_save) else stringResource(R.string.common_send))
+                if (action.busy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Text(if (existing != null) stringResource(R.string.common_save) else stringResource(R.string.common_send))
             }
         }
     }

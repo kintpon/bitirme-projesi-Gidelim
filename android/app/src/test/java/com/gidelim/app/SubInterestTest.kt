@@ -67,18 +67,19 @@ class SubInterestTest {
     }
 
     @Test
-    fun seninIcin_secilenTurOneGecer() {
+    fun seninIcin_turSecilinceSunucununSirasiKorunur() {
+        // Alt türe göre öne çıkarma artık sunucuda (recommend_events); telefon sırayı değiştirmiyor.
         val before = EventRepository.getInterests()
         EventRepository.api = FakeEventApi()
         try {
             EventRepository.setInterests(listOf(Category.SPOR))
             EventRepository.setSubInterests(emptyList())
             val plain = runSync { EventRepository.getRecommendedEvents() }.map { it.id }
-            assertEquals(3, plain.first()) // tür yokken sunucunun sırası (tarih)
+            assertEquals(3, plain.first()) // sunucunun sırası (tarih)
             EventRepository.setSubInterests(listOf(SubInterest.BASKETBOL))
             val recs = runSync { EventRepository.getRecommendedEvents() }.map { it.id }
-            assertEquals(10, recs.first()) // Basketbol turnuvası en önde
-            assertTrue(3 in recs)          // diğer spor etkinlikleri de geliyor
+            assertEquals(plain, recs)      // telefonda yeniden sıralanmadı
+            assertTrue(10 in recs)         // basketbol turnuvası listede
         } finally {
             EventRepository.setSubInterests(emptyList())
             EventRepository.setInterests(before)

@@ -19,9 +19,15 @@ class DeleteAccountTest {
         ProfileRepository.save("Kübra A.", "kubra", "Merhaba")
         ProfileRepository.setPhoto("/tmp/profile.jpg")
         EventRepository.setInterests(setOf(Category.KONSER))
-        EventRepository.setGoing(1, true)
-        EventRepository.answerAttendance(14, true)
-        EventRepository.addReview(14, 4, "güzeldi")
+        val fake = com.gidelim.app.data.FakeEventApi()
+        EventRepository.api = fake
+        preloadFakeEvents()
+        fake.wentTo(14)
+        runSync { EventRepository.refreshMyEvents() }
+        runSync { EventRepository.setGoing(1, true) }
+        runSync { EventRepository.answerAttendance(14, true) }
+        runSync { EventRepository.addReview(14, 4, "güzeldi") }
+        assertTrue(EventRepository.hasReviewed(14))
 
         runSync { AuthRepository.deleteAccount() }
 
