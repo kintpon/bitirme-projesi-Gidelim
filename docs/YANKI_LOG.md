@@ -71,3 +71,6 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 ## Adım 14 — rapor güncellemesi (kısmi, 2026-12-16)
 - `docs/YANKI_RAPOR_GUNCELLEME.md`: 3.6.4/3.6.5/3.7.5 için düzeltilecek cümleler (özellikle LLM verisinin Claude tarafından yazıldığı ve kontrol edilmediği), öneri sonuç tablosu, LLM tablosu (kurallı satır dolu, Qwen/Llama BEKLİYOR).
 - Bekleyen: adım 9-10 (dizüstü GPU) → LLM satırları + asistan gecikmesi; Tuğra migration; Kübra bağlama.
+
+## Servis profil alanları (2026-12-16)
+- `service.py` + yeni `service_profile.py`: /recommend `dislikes, free_time, budget_min/max, birth_year, is_student, prefers_accessible` kabul eder; yeni kullanıcı vektörü, bonuslar ve kesin filtre (kategori/bütçe/yaş) bunlardan; CSV kullanıcıda `D.allowed` filtresi. TestClient ile denendi (filtre ihlali yok). Rapor notları YANKI_RAPOR_GUNCELLEME.md 3b.

@@ -23,4 +23,5 @@ npx supabase secrets set RECOMMENDER_URL=https://<sunucu>/recommend RECOMMENDER_
   model onları sıralayamaz; bu durumda adayları gelen sırayla döndürür (backend'in SQL yedeğine düşmez).
   Supabase'den okuma, `docs/YANKI_ML_TODO_TUGRA.md`'deki migration uygulandıktan sonra eklenecek.
 - Kesin filtreler (sevilmeyen kategori, bütçe, yaş) backend'de uygulanmalı — aynı dokümandaki `recommendations` değişikliği.
+- İstek ek alanları (hepsi isteğe bağlı): `dislikes[]` (kategori), `free_time[]` (WEEKDAY_DAY, WEEKDAY_EVENING, WEEKEND_DAY, WEEKEND_EVENING), `budget_min`, `budget_max`, `birth_year`, `is_student`, `prefers_accessible`. Verilirse modele girer ve servis kesin filtreyi (sevilmeyen kategori, bütçe üstü, yaş sınırı) kendisi de uygular; verilmeyen alanın filtresi uygulanmaz.
 - `interests`/`interest_tags` dolu yeni kullanıcıda profilden, ikisi de boşsa popüler+yakın tarihli çeşitli etkinliklerle cevap verir.

@@ -39,6 +39,12 @@ Servis gecikmesi: 60 adaylı istek ort. 2.3 ms (CPU), 5 sn sınırının çok al
 | Qwen3.5-2B (QLoRA) | BEKLİYOR | | | | | | | |
 | Llama-3.2-3B-Instruct (QLoRA) | BEKLİYOR | | | | | | | |
 
+## 3b. Rapor için kısa açıklamalar (Yankı'dan istenenler)
+- **Alt türler (interest_tags) ayrı tutuluyor:** evet. `interests` (7 ana kategori) ve `interest_tags` (alt türler) profilde ayrı sütunlar, modelde ayrı girdi blokları (kategori çoklu-hot + etiket çoklu-hot); sıralamada ek olarak etiket eşleşme bonusu (0.2) var.
+- **Model girdileri:** kullanıcı kulesi ilgi, sevilmeyen, alt tür, boş zaman, bütçe aralığı, yaş, öğrenci, erişilebilirlik ve geçmişten ağırlıklı ortalama vektörü alır. Kesin filtreler (sevilmeyen kategori, bütçe üstü, yaş sınırı) eğitimde, değerlendirmede ve serviste adayları eler; modele bırakılmaz.
+- **Sentetik veri:** 1.000 kullanıcı, 600 etkinlik (20 gerçek + 580 üretilen, 8 ilçe, 7 kategori). Her kullanıcının gizli bir tercihi vardır (ilgi, semt, harcama limiti); her kullanıcıya 8 oturumda 3'er kart gösterilir (sert filtreyi geçenler), tıklama olasılığı tercihe göre %5-%40, tıklamadan sonra GOING ~%30, GOING'in %8'i UNGOING, katılım %75, katılanların %60'ı puan verir. %10 kullanıcı rastgele davranır. Sonuç 30.006 etkileşim. Gizli değerler modele verilmez.
+- **Eğitim:** iki kuleli MLP (256-128-64, 64 boyutlu normalize vektör, τ=0.1), örneklenmiş softmax (batch içi + açık negatifler: puan 1-2 ve UNGOING), zamana göre %80/%10/%10 bölme, doğrulama recall@10 3 epoch iyileşmezse durma. En iyi epoch 1-3. Sonra bonuslar ve MMR doğrulamada ayarlanır.
+
 ## 4. Diğer
-- Kesin filtreler ve yeni profil alanları henüz veritabanında yok (Tuğra'nın migration'ı bekleniyor); servis şimdilik
+- Servis artık istekte `dislikes, budget_min, budget_max, free_time, birth_year, is_student, prefers_accessible` kabul edip kesin filtreleri kendisi de uyguluyor (backend'deki filtre yine de gerekli, çifte güvenlik). Profil alanları henüz veritabanında yok (Tuğra'nın migration'ı bekleniyor); servis şimdilik
   sentetik CSV ile çalışıyor. Gerçek kullanıcı testi (10-20 kişi) yapılmadı.

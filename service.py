@@ -19,6 +19,7 @@ import json
 
 from recsys_data import CATS, Data, multihot
 import assistant
+import service_profile as sp
 
 ST = {}
 
@@ -56,6 +57,13 @@ class RecReq(BaseModel):
     limit: int = 10
     interests: list[str] = []
     interest_tags: list[str] = []
+    dislikes: list[str] = []
+    free_time: list[str] = []
+    budget_min: float | None = None
+    budget_max: float | None = None
+    birth_year: int | None = None
+    is_student: bool = False
+    prefers_accessible: bool = False
     candidate_event_ids: list[int] = []
 
 
@@ -71,16 +79,14 @@ def recommend(req: RecReq):
         parts = ST["parts"]
         if u is not None:                                            # CSV'deki (sentetik) kullanıcı: tam profil + geçmiş
             s = ST["S"][u] + sum(cfg["bonus"][b] * parts[b][u] for b in KEYS)
+            cand_idx = cand_idx[D.allowed[u][cand_idx]]
             ranked = mmr(s, cand_idx, lambda i: ST["Vn"][i] @ ST["Vn"][i].T, cfg["lambda"], k)
-        elif req.interests or req.interest_tags:                     # yeni kullanıcı: istekteki ilgi/etiketten profil
-            x = ST["uf"].mean(0, keepdim=True).clone()
-            x[0, :len(CATS)] = torch.as_tensor(multihot([req.interests], CATS)[0])
-            t0 = 2 * len(CATS)
-            x[0, t0:t0 + len(D.tags)] = torch.as_tensor(multihot([req.interest_tags], D.tags)[0])
+        elif sp.has_profile(req):                                    # yeni kullanıcı: istekteki profilden vektör, bonus, sert filtre
+            x = sp.user_vec(req, D, ST["uf"].mean(0, keepdim=True))
             with torch.no_grad():
                 s = (ST["model"].user_vecs(x, torch.zeros(1, 64)) @ ST["V"].T).numpy()[0]
-            tagm = (multihot([req.interest_tags], D.tags) @ multihot(D.ev_tags_l, D.tags).T)[0] > 0
-            s = s + cfg["bonus"]["tag"] * tagm
+            s = s + sp.bonus(req, D, cfg["bonus"])
+            cand_idx = cand_idx[sp.allowed_mask(req, D)[cand_idx]]
             ranked = mmr(s, cand_idx, lambda i: ST["Vn"][i] @ ST["Vn"][i].T, cfg["lambda"], k)
         else:                                                        # profil boş: popüler + yakın tarihli, çeşitli
             row = np.zeros(D.E, bool)
@@ -89,7 +95,8 @@ def recommend(req: RecReq):
         out = [int(D.ev.id[i]) for i in ranked]
     else:
         out = []
-    out += [i for i in known if i not in out] + rest             # model dışı adaylar sona
+    blocked = set(known) - {int(D.ev.id[i]) for i in cand_idx}
+    out += [i for i in known if i not in out and i not in blocked] + rest   # model dışı adaylar sona; filtrelenenler girmez
     return out[:k]
 
 
