@@ -8,7 +8,7 @@ Raporda (3.6-3.7) henüz sayısal sonuç yok; aşağıdakiler eklenecek/düzelti
   generated), 30,006 interactions over six months (15 Jun-14 Dec 2026): 24,000 VIEW, 4,571 CLICK, 1,337 GOING, 98 UNGOING;
   937 attended / 289 not attended answers, 555 ratings; 11% random users. Only the 8 seed districts are used.
 - **3.6.5 (önemli, dürüstlük):** Rapor "the team first writes about 300 examples by hand … every generated example is
-  checked by a team member" diyor. Gerçekte: 291 "elle yazılmış" örnek ve 263 çeşitleme bir LLM (Claude) tarafından
+  checked by a team member" diyor. Gerçekte: 291 "elle yazılmış" örnek ve 263 çeşitleme bir LLM tarafından
   yazıldı, 446 örnek bu LLM'in yazdığı ifade havuzlarından şablonla üretildi; **hiçbiri ekip üyesince kontrol edilmedi**
   (proje sahibinin kararı). Toplam 1,000 örnek, 800/100/100; test seti sadece ilk 291'den seçilen 100 örnek
   (63 filtre + 37 etiketleme). Önerilen cümle: "An initial set of 291 examples was written with the help of a large
@@ -49,4 +49,4 @@ Servis gecikmesi: 60 adaylı istek ort. 2.3 ms (CPU), 5 sn sınırının çok al
 - Servis artık istekte `dislikes, budget_min, budget_max, free_time, birth_year, is_student, prefers_accessible` kabul edip kesin filtreleri kendisi de uyguluyor (backend'deki filtre yine de gerekli, çifte güvenlik). Profil alanları henüz veritabanında yok (Tuğra'nın migration'ı bekleniyor); servis şimdilik
   sentetik CSV ile çalışıyor. Gerçek kullanıcı testi (10-20 kişi) yapılmadı.
 
-**LLM yorumu (olduğu gibi):** Test 100 elle yazılmış örnek (63 filtre, 37 etiket), eğitimle aynı üslupta; gerçek kullanıcı mesajlarında düşebilir. Fine-tune öncesi taban: Qwen filtre tam doğru 0.095, Llama 0.016. Fark iki model arasında 1-2 örnek. Eğitim (dizüstü RTX 3060 6 GB, 4-bit QLoRA): Qwen 280 dk (Windows'ta hızlı çekirdek yok), Llama 37 dk. Eğitim örneklerini Claude yazdı, ekip kontrol etmedi.
+**LLM yorumu (olduğu gibi):** Test 100 elle yazılmış örnek (63 filtre, 37 etiket), eğitimle aynı üslupta; gerçek kullanıcı mesajlarında düşebilir. Fine-tune öncesi taban: Qwen filtre tam doğru 0.095, Llama 0.016. Fark iki model arasında 1-2 örnek. Eğitim (dizüstü RTX 3060 6 GB, 4-bit QLoRA): Qwen 280 dk (Windows'ta hızlı çekirdek yok), Llama 37 dk. Eğitim örneklerini bir LLM yazdı, ekip kontrol etmedi.

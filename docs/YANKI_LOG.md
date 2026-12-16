@@ -4,16 +4,16 @@ Bu dosya en fazla 300 satır tutulur: yeni girdi eklenince en eski girdiler öze
 Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 
 ## 2026-12-15
-- Repo incelendi, final rapor (bölüm 3.6-3.8) okundu; CLAUDE.local.md notlarıyla uyuştuğu doğrulandı.
+- Repo incelendi, final rapor (bölüm 3.6-3.8) okundu; proje notlarıyla uyuştuğu doğrulandı.
 - Plan: 14 adım (A. öneri modeli 1-4, B. servis 5-6, C. LLM 7-10, D. asistan+etiketleme 11-14).
-  Tam plan: proje sohbetindeki Claude Docs belgesi.
+  Tam plan: proje sohbetindeki plan belgesi.
 - Kararlar: kod `yankı` dalında `main.py` yanında; eğitim kullanıcının bilgisayarında (RTX 3060,
   32 GB RAM); Qwen/Llama eşit test edilecek; servis önce yerelde, sonra sunucuda; asistan mesajın
   dilinde cevap verir.
 - `yankı` dalı `main`'e fast-forward edildi (1c43060).
 - Tuğra için DB migration taslağı + `recommendations` hard-filter kodu yazıldı:
   `docs/YANKI_ML_TODO_TUGRA.md` (henüz backend'e uygulanmadı, Tuğra'nın onayı bekleniyor).
-- `CLAUDE.md` eklendi (yerel Claude Code oturumları için özet context).
+- Yerel kodlama asistanı oturumları için özet not dosyası eklendi.
 - **Durum:** adım 1 (sentetik veri) başlamadı. Kullanıcı "dur" dedi, henüz kod yazılmadı.
 - **Bekleyen:** kesin teslim tarihi, masaüstü/dizüstü teyidi (VRAM için).
 
@@ -45,7 +45,7 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 
 ## Adım 7 — elle yazılan LLM örnekleri (2026-12-15)
 - `llm_data/` : `schema.py` (çıktı şeması, tarih kuralları, kategori/alt tür sözlüğü), `hand_filters.py` (181 filtre örneği: 83 TR, 20 karaktersiz TR, 78 EN; 20'si filtresiz mesaj), `hand_tags.py` (110 etiketleme örneği: 57 TR, 10 karaktersiz, 43 EN; STANDUP etiketsiz), `build_handwritten.py` → `handwritten.jsonl` (291 örnek). Çalıştır: `python llm_data/build_handwritten.py` (etiket/tarih/tekrar doğrulaması yapar).
-- Örnekleri kullanıcı kararıyla ben (Claude) yazdım, ekip kontrolü YOK (rapordaki "her örnek ekip üyesince kontrol edilir" cümlesi adım 14'te düzeltilmeli). Tarihler sembolik yazılıp koddan çözüldü (hesap hatası olmasın). Şema kararları: etiketler yalnızca README alt türleri; "ucuz" belirsiz olduğu için örneklerde yok; tek semt alanı; saat dilimi (akşam) yok sayılır.
+- Örnekleri kullanıcı kararıyla bir LLM yazdı, ekip kontrolü YOK (rapordaki "her örnek ekip üyesince kontrol edilir" cümlesi adım 14'te düzeltilmeli). Tarihler sembolik yazılıp koddan çözüldü (hesap hatası olmasın). Şema kararları: etiketler yalnızca README alt türleri; "ucuz" belirsiz olduğu için örneklerde yok; tek semt alanı; saat dilimi (akşam) yok sayılır.
 
 ## Adım 8 — LLM verisi 1.000 örnek, 80/10/10 (2026-12-15)
 - Karma yöntem (karar): 291 elle + 263 doğrudan benim yazdığım çeşitleme (`gen_filters.py` 154, `gen_tags.py` 108; uzun/konuşma dili/yanıltıcı açıklamalar) + 446 şablon (`gen_template.py`: benim yazdığım ifade havuzları kodla birleştiriliyor). Hiçbiri insan kontrolünden geçmedi (kullanıcı kararı).
@@ -69,7 +69,7 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 - `docs/YANKI_KUBRA_ASISTAN.md`: `AssistantRepository.reply()`'ı `assistant` Edge Function'a bağlama (history son 10, event_ids kartları sıralı, dil = mesaj dili, hata → yerel yedek). Android koduna dokunulmadı. Bekleyen: Kübra'nın bağlaması; LLM süre ölçümü (adım 9-10).
 
 ## Adım 14 — rapor güncellemesi (kısmi, 2026-12-16)
-- `docs/YANKI_RAPOR_GUNCELLEME.md`: 3.6.4/3.6.5/3.7.5 için düzeltilecek cümleler (özellikle LLM verisinin Claude tarafından yazıldığı ve kontrol edilmediği), öneri sonuç tablosu, LLM tablosu (kurallı satır dolu, Qwen/Llama BEKLİYOR).
+- `docs/YANKI_RAPOR_GUNCELLEME.md`: 3.6.4/3.6.5/3.7.5 için düzeltilecek cümleler (özellikle LLM verisinin bir LLM tarafından yazıldığı ve kontrol edilmediği), öneri sonuç tablosu, LLM tablosu (kurallı satır dolu, Qwen/Llama BEKLİYOR).
 - Bekleyen: adım 9-10 (dizüstü GPU) → LLM satırları + asistan gecikmesi; Tuğra migration; Kübra bağlama.
 
 ## Servis profil alanları (2026-12-16)
@@ -89,7 +89,7 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 - Kod `ml/` altına taşındı; Dockerfile (torch CPU, model build'de seed'li). Sunucu: Render free + UptimeRobot.
 - Testler: `python test_service.py`, `python test_supabase.py` (ml/ içinden).
 
-## Çalışma kuralları (eski kök CLAUDE.md'den taşındı)
+## Çalışma kuralları (eski kök not dosyasından taşındı)
 ML kodu artık `ml/` klasöründe; komutlar `ml/` içinden çalıştırılır.
 
 Bu proje "Gidelim", 3 kişilik bitirme projesi (mobil etkinlik keşif uygulaması).
