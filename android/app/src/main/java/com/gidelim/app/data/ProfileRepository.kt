@@ -37,12 +37,14 @@ object ProfileRepository {
     var inviteCode by mutableStateOf("")
         private set
 
-    // Kayıtta seçilen tercihler (Ayarlar'dan değiştirilebilir). Engellilik bilgisi değil, tercih:
-    // kişinin sağlık durumu sorulmuyor, sadece neyin öne çıkmasını istediği.
-    var isStudent by mutableStateOf(false)
+    // Öneri tercihleri: bütçe, sevilmeyen türler, boş zaman, doğum yılı, öğrenci, erişilebilir mekân.
+    // Sunucudaki profilde saklanır (girişte gelir, "Tercihlerin" ekranında kaydedilir); burada önbellek.
+    // Erişilebilirlik bir tercih: kişinin sağlık durumu sorulmuyor, sadece neyin öne çıkmasını istediği.
+    var preferences by mutableStateOf(UserPreferences())
         private set
-    var prefersAccessible by mutableStateOf(false)
-        private set
+
+    val isStudent: Boolean get() = preferences.isStudent
+    val prefersAccessible: Boolean get() = preferences.prefersAccessible
 
     // Fotoğraf her değiştiğinde artar: dosya adı aynı kaldığı için ekranın yeniden yüklemesi gerekiyor.
     var photoVersion by mutableStateOf(0)
@@ -59,16 +61,72 @@ object ProfileRepository {
         photoPath = p.getString("profile_photo", null)
         photoUrl = p.getString("profile_photo_url", null)
         inviteCode = p.getString("profile_invite_code", null) ?: ""
-        isStudent = p.getBoolean("pref_student", false)
-        prefersAccessible = p.getBoolean("pref_accessible", false)
+        preferences = UserPreferences(
+            budgetMin = p.getInt("pref_budget_min", -1).takeIf { it >= 0 },
+            budgetMax = p.getInt("pref_budget_max", -1).takeIf { it >= 0 },
+            disliked = names(p.getString("pref_disliked", "")).mapNotNull { n -> Category.entries.find { it.name == n } }.toSet(),
+            freeTime = names(p.getString("pref_free_time", "")).mapNotNull { n -> FreeTime.entries.find { it.name == n } }.toSet(),
+            birthYear = p.getInt("pref_birth_year", -1).takeIf { it > 0 },
+            isStudent = p.getBoolean("pref_student", false),
+            prefersAccessible = p.getBoolean("pref_accessible", false)
+        )
     }
 
-    fun setPreferences(student: Boolean, accessible: Boolean) {
-        isStudent = student
-        prefersAccessible = accessible
+    private fun names(s: String?): List<String> = s.orEmpty().split(",").filter { it.isNotBlank() }
+
+    // ---- Öneri tercihleri ----
+
+    const val BIRTH_YEAR_MIN = 1930
+    // En genç kullanıcı 13 yaşında (daha küçükler uygulamayı kullanmıyor)
+    fun birthYearMax(): Int = java.time.LocalDate.now().year - 13
+
+    // Doğum yılı zorunlu (kayıtta sorulur; yaş sınırlı etkinlikleri gizlemek için). Hata mesajı ya da null.
+    fun validateBirthYear(year: Int?): String? = when {
+        year == null -> localized("Doğum yılını seç.", "Choose your year of birth.")
+        year !in BIRTH_YEAR_MIN..birthYearMax() ->
+            localized("Doğum yılı $BIRTH_YEAR_MIN ile ${birthYearMax()} arasında olmalı.", "Birth year must be between $BIRTH_YEAR_MIN and ${birthYearMax()}.")
+        else -> null
+    }
+
+    // Tercihler geçerli mi? Hata mesajı ya da null. interests: kullanıcının ilgi alanları
+    // (bir kategori hem ilgi alanı hem sevilmeyen olamaz). Doğum yılı boş olamaz.
+    fun validatePreferences(p: UserPreferences, interests: Collection<Category>): String? = when {
+        p.budgetMin != null && p.budgetMin < 0 -> localized("Bütçe eksi olamaz.", "Budget can't be negative.")
+        p.budgetMin != null && p.budgetMax != null && p.budgetMin > p.budgetMax ->
+            localized("En düşük bütçe en yüksekten büyük olamaz.", "Minimum budget can't be higher than maximum.")
+        validateBirthYear(p.birthYear) != null -> validateBirthYear(p.birthYear)
+        p.disliked.any { it in interests } ->
+            localized("Bir tür hem ilgi alanın hem sevmediğin olamaz.", "A category can't be both an interest and disliked.")
+        else -> null
+    }
+
+    // Tercihleri kaydet: önce sunucuya, başarılıysa telefona. Başarılıysa null, değilse hata mesajı.
+    suspend fun savePreferences(p: UserPreferences): String? {
+        validatePreferences(p, EventRepository.getInterests())?.let { return it }
+        try {
+            AuthRepository.api.savePreferences(p)
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            return AuthRepository.errorText((e as? AuthException)?.code ?: AuthError.UNKNOWN)
+        }
+        applyPreferences(p)
+        return null
+    }
+
+    // Hesapta doğum yılı yok (eski hesap ya da kayıtta sunucuya gidemedi): girişte bir kez sorulur.
+    fun needsBirthYear(): Boolean = preferences.birthYear == null
+
+    // Sunucudan gelen tercihler (girişte) ya da kaydedilenler: al, telefona da yaz.
+    fun applyPreferences(p: UserPreferences) {
+        preferences = p
         prefs?.edit()
-            ?.putBoolean("pref_student", student)
-            ?.putBoolean("pref_accessible", accessible)
+            ?.putInt("pref_budget_min", p.budgetMin ?: -1)
+            ?.putInt("pref_budget_max", p.budgetMax ?: -1)
+            ?.putString("pref_disliked", p.disliked.joinToString(",") { it.name })
+            ?.putString("pref_free_time", p.freeTime.joinToString(",") { it.name })
+            ?.putInt("pref_birth_year", p.birthYear ?: -1)
+            ?.putBoolean("pref_student", p.isStudent)
+            ?.putBoolean("pref_accessible", p.prefersAccessible)
             ?.apply()
     }
 
@@ -133,13 +191,14 @@ object ProfileRepository {
         photoUrl = null
         inviteCode = ""
         photoVersion++
-        isStudent = false
-        prefersAccessible = false
+        preferences = UserPreferences()
         prefs?.edit()
             ?.remove("profile_name")?.remove("profile_username")
             ?.remove("profile_bio")?.remove("profile_photo")
             ?.remove("profile_photo_url")?.remove("profile_invite_code")
             ?.remove("pref_student")?.remove("pref_accessible")
+            ?.remove("pref_budget_min")?.remove("pref_budget_max")?.remove("pref_disliked")
+            ?.remove("pref_free_time")?.remove("pref_birth_year")
             ?.apply()
     }
 

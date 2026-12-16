@@ -15,12 +15,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.gidelim.app.data.Event
 
-// "Öğrenci indirimi" / "Erişilebilir" etiketleri (kart ve etkinlik sayfası). İkisi de yoksa hiçbir şey çizmez.
+// Yaş sınırı ("18+"), "Öğrenci indirimi" / "Erişilebilir" etiketleri (kart ve etkinlik sayfası).
+// Hiçbiri yoksa hiçbir şey çizmez.
 @Composable
 fun EventBadges(event: Event, color: Color, modifier: Modifier = Modifier) {
     val student = stringResource(R.string.badge_student)
     val accessibleLabel = stringResource(R.string.badge_accessible)
     val labels = buildList {
+        event.ageLimit?.let { add("$it+") }
         if (event.studentDiscount) add(student)
         if (event.accessible) add(accessibleLabel)
     }

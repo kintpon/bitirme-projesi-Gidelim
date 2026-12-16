@@ -23,6 +23,10 @@ backend/
       20261202000005_cron.sql           her gün "Katıldın mı?" bildirimi (pg_cron)
       20261208000001_v2_filters_subinterests_group_delete.sql
                                         interest_tags, student_discount/accessible, fiyat filtresi, öneri silme, yorum düzenleme
+      20261216000001_v3_preferences_age_limit.sql
+                                        profil tercihleri, events.age_limit, yaş filtresi, öneri sert filtreleri, v_training_interactions
+      20261216000002_v3_hide_18plus_without_birth_year.sql
+                                        birth_year boşken 18+ etkinliklerin gizlenmesi
     seed.sql                            20 örnek etkinlik (tarihler çalıştırılan güne göre)
     functions/
       delete-account/   hesabı + tüm verileri siler
@@ -31,7 +35,7 @@ backend/
       push/             FCM push bildirimi
     config.toml
   events_template.csv   etkinlikleri toplu girmek için CSV şablonu
-  tests/                SQL testleri (57 test, Docker gerekmez)
+  tests/                SQL testleri (62 test, Docker gerekmez)
 docs/
   KUBRA_MOBIL_ENTEGRASYON.md   her ekranın hangi çağrıyı yapacağı + Kotlin örnekleri
   YANKI_MODEL.md               öneri modeli ve asistanın giriş/çıkışı, verinin nereden alınacağı
@@ -75,6 +79,34 @@ Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
   - `ATOLYE`: `elsanatı, yemek, fotoğraf, teknoloji, dans`
   - `STANDUP`: alt türü yok
 - `student_discount` ve `accessible`: `true` / `false`.
+- `age_limit`: en düşük yaş (`smallint`, boş/`null` = sınır yok, `>= 0`).
+
+## Kullanıcı tercihleri, yaş filtresi ve öneri / asistan profil nesnesi
+
+- **`profiles` tercih sütunları** (kullanıcı yalnızca kendi satırını güncelleyebilir):
+  - `budget_min`, `budget_max` (`int null`, `>= 0`, ikisi doluysa `budget_min <= budget_max`)
+  - `disliked_categories` (`event_category[]`, varsayılan `'{}'`)
+  - `free_time` (`text[]`, yalnızca `'WEEKDAY_DAY'`, `'WEEKDAY_EVENING'`, `'WEEKEND_DAY'`, `'WEEKEND_EVENING'`)
+  - `birth_year` (`smallint null`, `1900` ile içinde bulunulan yıl arasında; yaş hesabı `user_age(birth_year) = extract(year from today_tr()) - birth_year`)
+  - `is_student` (`boolean`, varsayılan `false`)
+  - `prefers_accessible` (`boolean`, varsayılan `false`; yalnızca "erişilebilir mekânları öne çıkar" tercihi)
+- **Yaş filtresi (`search_events`):** Giriş yapmış kullanıcının `birth_year` değeri doluysa `age_limit > yaş` olan etkinlikler otomatik elenir; `birth_year` boşsa (veya giriş yapmamış çağrıda) `18+` (`age_limit >= 18`) etkinlikler sunucu tarafında gizlenir.
+- **Sert filtreler (`recommend_events`, `recommendations`, `assistant`):** Aday etkinlikler `disliked_categories` dışından, `budget_max` doluysa `price <= budget_max` ve yaş kuralıyla (`age_limit is null or age_limit <= coalesce(age, 17)`) süzülür.
+- **`recommendations` ve `assistant` isteklerindeki `profile` nesnesi:**
+
+```json
+"profile": {
+  "interests": ["KONSER", "TIYATRO"],
+  "interest_tags": ["rock", "dram"],
+  "disliked_categories": ["SPOR"],
+  "budget_min": 0,
+  "budget_max": 500,
+  "free_time": ["WEEKDAY_EVENING", "WEEKEND_DAY"],
+  "age": 22,
+  "is_student": true,
+  "prefers_accessible": false
+}
+```
 
 ## Google ile giriş (Tuğra + Kübra)
 

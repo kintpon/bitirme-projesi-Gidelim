@@ -39,6 +39,9 @@ import com.gidelim.app.ui.screens.GroupsScreen
 import com.gidelim.app.ui.screens.HomeScreen
 import com.gidelim.app.ui.screens.InterestsScreen
 import com.gidelim.app.ui.screens.LoadingView
+import com.gidelim.app.data.ProfileRepository
+import com.gidelim.app.ui.screens.PreferencesScreen
+import com.gidelim.app.ui.screens.BirthYearScreen
 import com.gidelim.app.ui.screens.ProfileScreen
 import com.gidelim.app.ui.screens.SettingsScreen
 import com.gidelim.app.ui.screens.ThemeScreen
@@ -70,12 +73,17 @@ fun GidelimApp() {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var editingProfile by rememberSaveable { mutableStateOf(false) }
     var showFriends by rememberSaveable { mutableStateOf(false) }
+    // "Tercihlerin": kayıttan sonra ilgi alanlarının hemen ardından (prefsStep) ya da Ayarlar / Profili düzenle'den
+    var prefsStep by rememberSaveable { mutableStateOf(false) }
+    var editingPreferences by rememberSaveable { mutableStateOf(false) }
 
     val loggedIn = AuthRepository.isLoggedIn
     val scope = rememberCoroutineScope()
     // Profil sunucudan gelirken ilgi alanı ekranı yanlışlıkla açılmasın
     val needsOnboarding = loggedIn && !AuthRepository.syncing && !EventRepository.hasInterests()
     val showInterests = loggedIn && (needsOnboarding || editingInterests)
+    // Doğum yılı zorunlu: hesapta yoksa (eski hesap) önce o sorulur
+    val needsBirthYear = loggedIn && !AuthRepository.syncing && ProfileRepository.needsBirthYear()
 
     // Telefonun geri tuşu: düzenleme ekranındaysa Profil'e, detaydaysa listeye döner.
     BackHandler(enabled = editingInterests && !needsOnboarding) { editingInterests = false }
@@ -83,14 +91,15 @@ fun GidelimApp() {
     BackHandler(enabled = showTheme && !showInterests) { showTheme = false }
     BackHandler(enabled = creatingGroup && openEventId == null) { creatingGroup = false }
     BackHandler(enabled = openGroupId != null && openEventId == null && !creatingGroup) { openGroupId = null }
-    BackHandler(enabled = editingProfile) { editingProfile = false }
+    BackHandler(enabled = editingPreferences && !prefsStep) { editingPreferences = false }
+    BackHandler(enabled = editingProfile && !editingPreferences) { editingProfile = false }
     BackHandler(enabled = showFriends && openEventId == null) { showFriends = false }
-    BackHandler(enabled = showSettings && !showTheme && !showInterests) { showSettings = false }
+    BackHandler(enabled = showSettings && !showTheme && !showInterests && !editingPreferences) { showSettings = false }
 
     Scaffold(
         bottomBar = {
-            val onSubScreen = !loggedIn || openEventId != null || showInterests || showTheme || openGroupId != null ||
-                creatingGroup || showSettings || editingProfile || showFriends
+            val onSubScreen = !loggedIn || needsBirthYear || openEventId != null || showInterests || showTheme || openGroupId != null ||
+                creatingGroup || showSettings || editingProfile || showFriends || prefsStep || editingPreferences
             if (!onSubScreen) {
                 NavigationBar {
                     // Renkleri elle veriyoruz: Material varsayılanı seçili yazıda "ikincil" rengi
@@ -150,17 +159,25 @@ fun GidelimApp() {
                 modifier = screenModifier
             )
             !loggedIn -> AuthScreen(modifier = screenModifier)
+            needsBirthYear -> BirthYearScreen(modifier = screenModifier)
             showInterests -> InterestsScreen(
                 initial = EventRepository.getInterests().toSet(),
                 initialSubs = EventRepository.getSubInterests().toSet(),
                 isEditing = !needsOnboarding,
                 onDone = { categories, subs ->
+                    if (needsOnboarding) prefsStep = true // ilk kayıtta: sırada "Tercihlerin" adımı
                     EventRepository.setInterests(categories)
                     EventRepository.setSubInterests(subs)
                     scope.launch { AuthRepository.saveInterests(categories, subs) } // telefonda hemen, sunucuda arka planda
                     editingInterests = false
                 },
                 onBack = { editingInterests = false },
+                modifier = screenModifier
+            )
+            prefsStep || editingPreferences -> PreferencesScreen(
+                isOnboarding = prefsStep,
+                onDone = { prefsStep = false; editingPreferences = false },
+                onBack = { editingPreferences = false },
                 modifier = screenModifier
             )
             showTheme -> ThemeScreen(
@@ -209,6 +226,7 @@ fun GidelimApp() {
                 onBack = { showSettings = false },
                 onOpenTheme = { showTheme = true },
                 onEditInterests = { editingInterests = true },
+                onEditPreferences = { editingPreferences = true },
                 onLogout = {
                     // Çıkış SettingsScreen'de yapıldı. Tekrar girişte ana sayfadan başlasın
                     showSettings = false

@@ -16,8 +16,8 @@
     <string name="settings_location_device">Telefonunun konumu kullanılıyor</string>
     <string name="pref_student">Öğrenciyim</string>
     <string name="pref_student_desc">Öğrenci indirimli etkinlikler öne çıksın</string>
-    <string name="pref_accessible">Erişilebilir etkinlikleri öne çıkar</string>
-    <string name="pref_accessible_desc">Engelli erişimine uygun mekânlar öne çıksın</string>
+    <string name="pref_accessible">Erişilebilir mekânları öne çıkar</string>
+    <string name="pref_accessible_desc">Erişilebilir mekânlardaki etkinlikler önerilerde öne çıksın</string>
     <string name="settings_account">Hesap</string>
     <string name="settings_google_account">Google ile giriş yapıldı</string>
     <string name="kvkk_title_short">Aydınlatma metni</string>
@@ -47,7 +47,6 @@
     <string name="field_username">Kullanıcı adı</string>
     <string name="field_password_hint">En az %1$d karakter, harf ve rakam</string>
     <string name="field_password_repeat">Şifre tekrar</string>
-    <string name="register_prefs_title">Sana uygun etkinlikleri öne çıkaralım (isteğe bağlı)</string>
     <string name="register_kvkk_check">Aydınlatma metnini okudum ve anladım.</string>
     <string name="register_kvkk_read">Aydınlatma metnini oku</string>
     <string name="register_have_account">Zaten hesabın var mı?</string>
@@ -90,7 +89,7 @@
     <string name="filter_only_free">Sadece ücretsiz</string>
     <string name="filter_other">Diğer</string>
     <string name="badge_student">Öğrenci indirimi</string>
-    <string name="filter_accessible">Engelli erişimi</string>
+    <string name="filter_accessible">Erişilebilir mekân</string>
     <string name="common_clear">Temizle</string>
     <plurals name="filter_show_results">
         <item quantity="one">%1$d etkinliği göster</item>
@@ -320,4 +319,21 @@
     <string name="invite_checking">Davet kontrol ediliyor…</string>
     <string name="invite_no_code">Davet kodun henüz yüklenmedi. İnternet bağlantını kontrol et.</string>
     <string name="assistant_typing">Asistan yazıyor…</string>
+    <string name="prefs_title">Tercihlerin</string>
+    <string name="prefs_text">Bunlar önerileri sana daha uygun hâle getirir. İstediğin zaman Ayarlar\'dan değiştirebilirsin.</string>
+    <string name="prefs_budget">Bütçe aralığı</string>
+    <string name="prefs_no_limit">Sınır yok</string>
+    <string name="prefs_disliked">Sevmediğin türler</string>
+    <string name="prefs_disliked_hint">İlgi alanların burada seçilemez.</string>
+    <string name="prefs_free_time">Boş zamanların</string>
+    <string name="prefs_birth_year">Doğum yılın</string>
+    <string name="prefs_birth_year_choose">Seç</string>
+    <string name="prefs_skip">Şimdilik atla</string>
+    <string name="settings_prefs">Tercihlerin</string>
+    <string name="settings_prefs_desc">Bütçe, sevmediğin türler, boş zaman, doğum yılı, öğrenci, erişilebilir mekân</string>
+    <string name="register_birth_year">Doğum yılını seç</string>
+    <string name="register_birth_year_value">Doğum yılın: %1$d</string>
+    <string name="register_birth_year_hint">Yaş sınırı olan etkinlikleri doğru gösterebilmemiz için gerekli.</string>
+    <string name="birth_title">Doğum yılın</string>
+    <string name="birth_text">Yaş sınırı olan etkinlikleri doğru gösterebilmemiz için doğum yılını seçmen gerekiyor. Sonradan Ayarlar > Tercihlerin\'den değiştirebilirsin.</string>
 </resources>

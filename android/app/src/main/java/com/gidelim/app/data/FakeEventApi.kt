@@ -41,8 +41,62 @@ class FakeEventApi : EventApi {
             .take(limit).map { it.id }
     }
 
+    // ---- Kullanıcının kayıtları (sunucudaki kurallarla) ----
+
+    private val all get() = FakeData.events + FakeData.pastEvents
+    private fun event(id: Int) = all.find { it.id == id }
+    private fun past(id: Int) = event(id)?.let { java.time.LocalDate.parse(it.date).isBefore(java.time.LocalDate.now()) } ?: false
+
+    private val going = mutableListOf<Int>()
+    private val answers = mutableMapOf<Int, Boolean>()
+    private val mine = mutableListOf<Review>() // kullanıcının yorumları
+
+    // Testler için: geçmiş bir etkinliğe zamanında "Gidiyorum" denmiş olsun (sunucu artık eklemez)
+    fun wentTo(eventId: Int) {
+        if (eventId !in going) going.add(eventId)
+    }
+
     override suspend fun reviews(eventId: Int): List<Review> =
-        FakeData.reviews.filter { it.eventId == eventId }
+        (FakeData.reviews + mine).filter { it.eventId == eventId }.sortedByDescending { it.date }
+
+    override suspend fun myGoing(): List<Event> = going.mapNotNull { event(it) }.filter { !past(it.id) }
+
+    override suspend fun setGoing(eventId: Int, going: Boolean) {
+        if (going) {
+            if (event(eventId) == null || past(eventId)) throw IllegalStateException("EVENT_PAST")
+            if (eventId !in this.going) this.going.add(eventId)
+        } else {
+            this.going.remove(eventId)
+        }
+    }
+
+    override suspend fun pendingAttendance(): List<Event> =
+        going.filter { past(it) && it !in answers }.mapNotNull { event(it) }.sortedByDescending { it.date }
+
+    override suspend fun answerAttendance(eventId: Int, attended: Boolean) {
+        if (eventId !in going || !past(eventId) || eventId in answers) throw IllegalStateException("NOT_ALLOWED")
+        answers[eventId] = attended
+    }
+
+    override suspend fun myAttended(): List<Event> =
+        answers.filterValues { it }.keys.mapNotNull { event(it) }.sortedByDescending { it.date }
+
+    override suspend fun myReviews(): List<Review> = mine.sortedByDescending { it.date }
+
+    override suspend fun addReview(eventId: Int, rating: Int, comment: String) {
+        if (answers[eventId] != true || mine.any { it.eventId == eventId } || rating !in 1..5) throw IllegalStateException("NOT_ALLOWED")
+        mine.add(Review(eventId, "Sen", rating, comment, java.time.LocalDate.now().toString()))
+    }
+
+    override suspend fun updateReview(eventId: Int, rating: Int, comment: String) {
+        val i = mine.indexOfFirst { it.eventId == eventId }
+        if (i < 0 || rating !in 1..5) throw IllegalStateException("NOT_ALLOWED")
+        mine[i] = mine[i].copy(rating = rating, text = comment)
+    }
+
+    override suspend fun deleteReview(eventId: Int) {
+        mine.removeAll { it.eventId == eventId }
+    }
 
     override suspend fun logInteractions(items: List<Pair<Int, String>>) {
         loggedInteractions.addAll(items)

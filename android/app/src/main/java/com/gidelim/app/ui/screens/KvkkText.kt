@@ -40,10 +40,11 @@ val KVKK_SECTIONS = listOf(
     ),
     KvkkSection(
         "2. Hangi verileri işliyoruz?",
-        "Hesap bilgileri: ad soyad, kullanıcı adı, e-posta adresi ve şifren. Şifren açık hâliyle saklanmaz.\n" +
+        "Hesap bilgileri: ad soyad, kullanıcı adı, e-posta adresi, şifren ve doğum yılın. Şifren açık hâliyle saklanmaz.\n" +
             "Profil bilgileri: isteğe bağlı olarak eklediğin profil fotoğrafı ve \"Hakkımda\" yazısı.\n" +
-            "Tercihler: seçtiğin ilgi alanları ve tema; isteğe bağlı olarak işaretlediğin \"Öğrenciyim\" ve " +
-            "\"Erişilebilir etkinlikleri öne çıkar\" seçenekleri; konum izni yerine seçtiğin ilçe.\n" +
+            "Tercihler: seçtiğin ilgi alanları ve tema; konum izni yerine seçtiğin ilçe; isteğe bağlı olarak " +
+            "verdiğin bütçe aralığı, sevmediğin etkinlik türleri ve boş zaman dilimlerin; isteğe bağlı " +
+            "\"Öğrenciyim\" ve \"Erişilebilir mekânları öne çıkar\" tercihleri.\n" +
             "Uygulama içi işlemler: \"Gidiyorum\" dediğin etkinlikler, \"Katıldın mı?\" cevapların, yorumların ve " +
             "puanların, grupların ve grup oyların, asistana yazdığın mesajlar.\n" +
             "Kullanım kayıtları: görüntülediğin ve tıkladığın etkinlikler."
@@ -66,10 +67,15 @@ val KVKK_SECTIONS = listOf(
             "için kullanılır. \"Yakınımdakiler\"i seçtiğinde konumun yalnızca o arama sırasında sunucuya gönderilir; " +
             "kaydedilmez ve saklanmaz. İzni istediğin zaman telefonunun ayarlarından kapatabilirsin. " +
             "Konum izni vermek yerine ilçeni seçebilirsin; bu durumda konumun yerine ilçenin merkezi kullanılır.\n" +
-            "\"Öğrenciyim\" ve \"Erişilebilir etkinlikleri öne çıkar\" seçenekleri isteğe bağlıdır ve yalnızca sana " +
+            "Doğum yılın kayıtta sorulur ve zorunludur; yalnızca yaşına uygun olmayan (yaş sınırlı) etkinlikleri " +
+            "sana göstermemek için kullanılır. Tam doğum tarihin istenmez. Bütçe aralığın, sevmediğin türler ve " +
+            "boş zaman dilimlerin isteğe bağlıdır ve sana uygun etkinlikleri önermek için kullanılır.\n" +
+            "\"Öğrenciyim\" ve \"Erişilebilir mekânları öne çıkar\" isteğe bağlı tercihlerdir ve yalnızca sana " +
             "uygun etkinlikleri öne çıkarmak için kullanılır. Senden öğrenci belgesi, engellilik durumu ya da sağlıkla " +
             "ilgili herhangi bir bilgi istenmez; bu seçenekler yalnızca hangi etkinliklerin öne çıkmasını istediğini " +
-            "gösteren tercihlerdir. İstediğin zaman Ayarlar'dan değiştirebilirsin.\n" +
+            "gösteren tercihlerdir.\n" +
+            "Bu tercihleri istediğin zaman Ayarlar > Tercihlerin'den değiştirebilirsin; doğum yılı dışındakileri " +
+            "boş da bırakabilirsin.\n" +
             "Profil fotoğrafını telefonunun kendi fotoğraf seçicisiyle seçersin. Gidelim galerine erişmez, " +
             "yalnızca seçtiğin fotoğrafı alır."
     ),
@@ -123,10 +129,11 @@ val KVKK_SECTIONS_EN = listOf(
     ),
     KvkkSection(
         "2. What data do we process?",
-        "Account information: full name, username, email address and password. Your password is never stored in plain text.\n" +
+        "Account information: full name, username, email address, password and year of birth. Your password is never stored in plain text.\n" +
             "Profile information: the profile photo and \"About me\" text you optionally add.\n" +
-            "Preferences: the interests and theme you choose; the optional \"I'm a student\" and " +
-            "\"Show accessible events first\" options you tick; the district you pick instead of sharing your location.\n" +
+            "Preferences: the interests and theme you choose; the district you pick instead of sharing your location; " +
+            "the optional budget range, event categories you don't like and free time slots you give; " +
+            "the optional \"I'm a student\" and \"Show accessible venues first\" preferences.\n" +
             "In-app activity: events you marked \"I'm going\", your \"Did you go?\" answers, your reviews and " +
             "ratings, your groups and group votes, and the messages you write to the assistant.\n" +
             "Usage records: the events you view and tap."
@@ -147,10 +154,14 @@ val KVKK_SECTIONS_EN = listOf(
             "search. When you choose \"Nearby\", your location is sent to the server only for that search; it is not " +
             "recorded or stored. You can turn this permission off at any time in your phone's settings. Instead of " +
             "allowing location access you can pick your district; the centre of that district is then used instead of your location.\n" +
-            "The \"I'm a student\" and \"Show accessible events first\" options are optional and are used only to " +
+            "Your year of birth is asked at sign-up and is required; it is used only to hide age-restricted events " +
+            "that are not suitable for your age. Your full date of birth is not asked. Your budget range, disliked " +
+            "categories and free time slots are optional and are used to recommend events that suit you.\n" +
+            "The \"I'm a student\" and \"Show accessible venues first\" preferences are optional and are used only to " +
             "highlight events that suit you. You are not asked for a student certificate, a disability status or any " +
-            "health information; these options only indicate which events you would like to see first. You can " +
-            "change them at any time in Settings.\n" +
+            "health information; these options only indicate which events you would like to see first.\n" +
+            "You can change these preferences at any time in Settings > Your preferences; all except your year of " +
+            "birth can also be left empty.\n" +
             "You choose your profile photo with your phone's own photo picker. Gidelim does not access your gallery; " +
             "it only receives the photo you select."
     ),

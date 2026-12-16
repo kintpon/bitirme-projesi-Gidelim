@@ -62,8 +62,9 @@ fun ProfileScreen(
     val photo = remember(photoPath, ProfileRepository.photoVersion) { photoPath?.let { loadProfilePhoto(it) } }
     var showPhoto by remember { mutableStateOf(false) } // fotoğrafa dokununca tam ekran
 
-    // Arkadaş sayısı sunucudan (internet yoksa eldeki sayı kalır)
+    // Arkadaş sayısı, Gideceklerim / Katıldıklarım / Yorumlarım sunucudan (internet yoksa eldekiler kalır)
     LaunchedEffect(Unit) { FriendRepository.refreshQuietly() }
+    LaunchedEffect(Unit) { EventRepository.refreshMyEventsQuietly() }
     var editingReviewOf by remember { mutableStateOf<Int?>(null) } // düzenlenen yorumun etkinliği
     var deletingReviewOf by remember { mutableStateOf<Int?>(null) } // silinmek istenen yorumun etkinliği
 

@@ -31,4 +31,21 @@ interface EventApi {
     suspend fun reviews(eventId: Int): List<Review>
     // Yankı'nın modeli için etkileşim kaydı: (etkinlik id, "VIEW" / "CLICK")
     suspend fun logInteractions(items: List<Pair<Int, String>>)
+
+    // ---- Kullanıcının kendi kayıtları ----
+    // Gidiyorum dediği, tarihi gelmemiş etkinlikler
+    suspend fun myGoing(): List<Event>
+    // Gidiyorum ekle / kaldır (sadece tarihi gelmemiş etkinliğe eklenebilir)
+    suspend fun setGoing(eventId: Int, going: Boolean)
+    // "Katıldın mı?" sorulacaklar: Gidiyorum denmiş, tarihi geçmiş, cevaplanmamış
+    suspend fun pendingAttendance(): List<Event>
+    // Cevap bir kez verilir, sonra değiştirilemez
+    suspend fun answerAttendance(eventId: Int, attended: Boolean)
+    // "Katıldım" dediği etkinlikler
+    suspend fun myAttended(): List<Event>
+    // Kendi yorumları (sadece "Katıldım" dediği etkinliklere, etkinlik başına bir tane)
+    suspend fun myReviews(): List<Review>
+    suspend fun addReview(eventId: Int, rating: Int, comment: String)
+    suspend fun updateReview(eventId: Int, rating: Int, comment: String)
+    suspend fun deleteReview(eventId: Int)
 }

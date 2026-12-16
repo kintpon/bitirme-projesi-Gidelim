@@ -147,8 +147,8 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
     var password by rememberSaveable { mutableStateOf("") }
     var repeat by rememberSaveable { mutableStateOf("") }
     var kvkk by rememberSaveable { mutableStateOf(false) }
-    var student by rememberSaveable { mutableStateOf(false) }
-    var accessible by rememberSaveable { mutableStateOf(false) }
+    var birthYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pickingYear by rememberSaveable { mutableStateOf(false) }
     var submitted by rememberSaveable { mutableStateOf(false) } // hatalar ilk denemeden sonra gösterilir
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var showKvkk by rememberSaveable { mutableStateOf(false) }
@@ -197,23 +197,20 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
         imeAction = ImeAction.Done
     )
 
-    // İsteğe bağlı tercihler (sonradan Ayarlar'dan değiştirilebilir)
+    // Doğum yılı (zorunlu): yaş sınırlı etkinlikleri doğru göstermek için.
+    // Öğrenci / erişilebilir mekân gibi diğer tercihler kayıttan sonra "Tercihlerin" adımında soruluyor.
+    val yearError = fieldError(ProfileRepository.validateBirthYear(birthYear))
+    OutlinedButton(onClick = { pickingYear = true }, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = birthYear?.let { stringResource(R.string.register_birth_year_value, it) }
+                ?: stringResource(R.string.register_birth_year),
+            color = if (yearError != null) colors.error else colors.onSurface
+        )
+    }
     Text(
-        text = stringResource(R.string.register_prefs_title),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(top = 4.dp)
-    )
-    PreferenceCheck(
-        checked = student,
-        onChange = { student = it },
-        title = stringResource(R.string.pref_student),
-        subtitle = stringResource(R.string.pref_student_desc)
-    )
-    PreferenceCheck(
-        checked = accessible,
-        onChange = { accessible = it },
-        title = stringResource(R.string.pref_accessible),
-        subtitle = stringResource(R.string.pref_accessible_desc)
+        text = yearError ?: stringResource(R.string.register_birth_year_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = if (yearError != null) colors.error else colors.onSurfaceVariant
     )
 
     // KVKK onayı
@@ -235,7 +232,7 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
             submitted = true
             scope.launch {
                 busy = true
-                error = AuthRepository.register(name, username, email, password, repeat, kvkk, student, accessible)
+                error = AuthRepository.register(name, username, email, password, repeat, kvkk, birthYear)
                 busy = false
             }
         },
@@ -254,6 +251,13 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
 
     if (showKvkk) {
         KvkkDialog(onClose = { showKvkk = false })
+    }
+    if (pickingYear) {
+        BirthYearDialog(
+            current = birthYear,
+            onPick = { birthYear = it; error = null; pickingYear = false },
+            onDismiss = { pickingYear = false }
+        )
     }
 }
 
@@ -368,23 +372,3 @@ private fun SwitchLink(text: String, action: String, onClick: () -> Unit) {
     }
 }
 
-// Kayıttaki isteğe bağlı tercih satırı: kutucuk + başlık + soluk açıklama
-@Composable
-private fun PreferenceCheck(checked: Boolean, onChange: (Boolean) -> Unit, title: String, subtitle: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onChange(!checked) }
-    ) {
-        Checkbox(checked = checked, onCheckedChange = onChange)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
