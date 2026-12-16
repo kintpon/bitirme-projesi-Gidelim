@@ -3,16 +3,24 @@ package com.gidelim.app
 import com.gidelim.app.data.AssistantRepository
 import com.gidelim.app.data.Category
 import com.gidelim.app.data.EventRepository
+import com.gidelim.app.data.FakeEventApi
 import com.gidelim.app.data.SettingsRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-// Asistanın kurallı cevapları (Yankı'nın modeli gelene kadar).
+// Asistanın telefondaki kurallı cevapları (localReply; sunucudaki model kapalıyken / ulaşılamazken).
 class AssistantRepositoryTest {
+
+    // Sunucudaki model kapalı (fallback): bu testler telefondaki yerel cevabı dener
+    @Before
+    fun setUp() {
+        EventRepository.api = FakeEventApi()
+    }
 
     private fun ask(q: String): List<Int> {
         val before = AssistantRepository.messages.size

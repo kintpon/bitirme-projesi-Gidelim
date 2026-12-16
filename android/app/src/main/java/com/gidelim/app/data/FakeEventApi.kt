@@ -7,6 +7,17 @@ class FakeEventApi : EventApi {
     // Sunucuya kaç kez etkileşim gönderildi (testler için)
     val loggedInteractions = mutableListOf<Pair<Int, String>>()
 
+    // Asistan (testler için): varsayılan cevap "fallback" (canlıdaki gibi LLM kapalı) → uygulama yerel cevabı kullanır.
+    var assistantAnswer = AssistantAnswer(reply = "", eventIds = emptyList(), source = "fallback")
+    var assistantError: Exception? = null              // verilirse çağrı bu hatayı fırlatır (ağ hatası gibi)
+    var lastAssistantHistory: List<AssistantTurn>? = null
+
+    override suspend fun assistant(message: String, history: List<AssistantTurn>): AssistantAnswer {
+        lastAssistantHistory = history
+        assistantError?.let { throw it }
+        return assistantAnswer
+    }
+
     override suspend fun search(params: SearchParams): List<Event> {
         val source = if (params.past) FakeData.pastEvents else FakeData.events
         val list = source

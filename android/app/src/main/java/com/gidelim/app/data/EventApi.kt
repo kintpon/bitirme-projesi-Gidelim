@@ -22,12 +22,20 @@ data class SearchParams(
     val accessibleOnly: Boolean = false
 )
 
+// Asistan sohbetindeki önceki bir mesaj (sunucuya geçmiş olarak gider). role: "user" ya da "assistant"
+data class AssistantTurn(val role: String, val text: String)
+
+// Asistan cevabı (Edge Function "assistant"). source: "llm" (Yankı'nın modeli) ya da "fallback" (sunucunun yedeği)
+data class AssistantAnswer(val reply: String, val eventIds: List<Int>, val source: String)
+
 // Etkinlik verisinin nereden geldiği. Uygulamada Supabase (remote/SupabaseEventApi),
 // testlerde sahte veri (FakeEventApi). EventRepository sadece bu arayüzü bilir.
 interface EventApi {
     suspend fun search(params: SearchParams): List<Event>
     suspend fun getEvents(ids: List<Int>): List<Event>
     suspend fun recommendations(limit: Int): List<Int>
+    // Asistan: mesaj + son en fazla 10 mesajlık geçmiş → cevap, en fazla 3 etkinlik id'si ve kaynak
+    suspend fun assistant(message: String, history: List<AssistantTurn>): AssistantAnswer
     suspend fun reviews(eventId: Int): List<Review>
     // Yankı'nın modeli için etkileşim kaydı: (etkinlik id, "VIEW" / "CLICK")
     suspend fun logInteractions(items: List<Pair<Int, String>>)
