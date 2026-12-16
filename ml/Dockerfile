@@ -1,4 +1,4 @@
-# Hugging Face Spaces (Docker, ücretsiz CPU) için öneri servisi. Model build sırasında seed'li olarak üretilir:
+# Öneri servisi (Render free web service, Docker, CPU). Model build sırasında seed'li olarak üretilir:
 # sentetik veri (seed sabit) -> two_tower (torch.manual_seed(0)) -> ranking (katsayılar doğrulamada ayarlanır).
 FROM python:3.13-slim
 RUN useradd -m -u 1000 user

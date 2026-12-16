@@ -1,9 +1,4 @@
----
-title: Gidelim ML
-sdk: docker
-app_port: 7860
----
-# Gidelim — öneri servisi (Yankı)
+# Gidelim — ML (Yankı)
 
-Bu klasör Hugging Face Space'e olduğu gibi yüklenir (üstteki başlık Space ayarıdır).
-Kurulum, istek/cevap biçimi ve ortam değişkenleri: `docs/YANKI_SERVIS.md` (GitHub reposunda).
+Öneri servisi, model eğitimi ve LLM verisi. Komutlar bu klasörden çalıştırılır.
+Kurulum, istek/cevap biçimi ve ortam değişkenleri: `../docs/YANKI_SERVIS.md`.

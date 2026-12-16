@@ -59,25 +59,28 @@ API_TOKEN=<gizli> uvicorn service:app --port 8000
 python test_service.py && python test_supabase.py                      # testler (ek kütüphane yok)
 ```
 
-## Ücretsiz sunucu: Hugging Face Spaces (Docker, CPU basic)
-Seçim nedeni: ücretsiz katmanda 16 GB RAM var ve Space sadece 48 saat istek gelmezse uyur (Render ücretsiz: 512 MB,
-15 dk'da uyur). Uyuduktan sonraki ilk istek 5 sn'yi geçer; o istekte backend SQL yedeğine geçer, sonrakiler normal.
+## Ücretsiz sunucu: Render (Free web service, Docker) + UptimeRobot ping
+Seçim nedeni: Hugging Face Docker Space'leri Temmuz 2026'dan beri ücretsiz hesapta çalışmıyor (PRO istiyor).
+Render free 512 MB RAM veriyor (servis ~224 MB kullanıyor), ama 15 dk istek gelmezse uyuyor ve uyanması ~1 dk;
+backend 5 sn beklediği için UptimeRobot 5 dk'da bir `/health`'e istek atarak servisi uyanık tutar
+(Render ayda 750 ücretsiz saat veriyor, tek servis için yeterli). Ping kesilip servis uyursa o istekler SQL yedeğine düşer.
 
 Model dosyası kopyalanmaz: Docker build sırasında `synthetic_data.py` (sabit seed) → `two_tower.py`
-(`torch.manual_seed(0)`) → `ranking.py` çalışır ve `models/` üretilir (~20 sn). torch CPU sürümü kurulur.
+(`torch.manual_seed(0)`) → `ranking.py` çalışır ve `models/` üretilir (~20 sn). torch CPU sürümü kurulur (2.16.0).
 
-1. huggingface.co → New Space → ad: `gidelim-ml`, SDK: **Docker** (Blank), donanım: **CPU basic (free)**, **Public**.
-   (Private Space ek HF token ister; backend sadece `RECOMMENDER_TOKEN` gönderdiği için public olmalı.
-   Kod zaten açık; korumayı `API_TOKEN` sağlar.)
-2. `ml/` klasörünün içeriğini Space'in köküne yükle (`data/`, `models/`, `*.jsonl` hariç). `ml/README.md`'deki
-   başlık Space'i Docker + port 7860 olarak ayarlar.
-3. Space → Settings → **Variables and secrets** → *New secret*: `API_TOKEN`, `SUPABASE_URL`,
-   `SUPABASE_SERVICE_ROLE_KEY`. (`LLM_BASE`/`LLM_ADAPTER` ekleme.)
-4. Build bitince kontrol: `https://<kullanıcı>-gidelim-ml.hf.space/health` → `{"ok": true, "source": "supabase", ...}`.
+1. render.com → GitHub ile giriş → **New → Web Service** → `kintpon/bitirme-projesi-gidelim` reposunu seç.
+2. Ayarlar: Branch `main`, **Root Directory `ml`**, Language/Runtime **Docker** (Dockerfile `ml/Dockerfile`),
+   Instance Type **Free**, ad: `gidelim-ml`.
+3. **Environment Variables**: `API_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (değerleri sadece buraya
+   girilir). `LLM_BASE`/`LLM_ADAPTER` ekleme. `PORT`'u Render kendisi verir, Dockerfile onu kullanır.
+4. Deploy bitince kontrol: `https://gidelim-ml.onrender.com/health` (ad doluysa Render sonuna ek koyar; adres
+   panelin üstünde yazar) → `{"ok": true, "source": "supabase", ...}`.
+5. uptimerobot.com → ücretsiz hesap → **New monitor**: tür **HTTP(s)**, URL `https://<render-adresi>/health`,
+   aralık **5 dakika**. (Sadece `/health` açık; token gerekmez, veri döndürmez.)
 
 ## Tuğra'ya verilecek değerler
 ```powershell
-npx supabase secrets set RECOMMENDER_URL=https://<kullanıcı>-gidelim-ml.hf.space/recommend RECOMMENDER_TOKEN=<API_TOKEN ile aynı>
+npx supabase secrets set RECOMMENDER_URL=https://<render-adresi>/recommend RECOMMENDER_TOKEN=<API_TOKEN ile aynı>
 ```
-- `RECOMMENDER_TOKEN`: Space'e `API_TOKEN` olarak girilen değerin aynısı (Yankı'dan alınır; repoya/sohbete yazılmaz).
+- `RECOMMENDER_TOKEN`: Render'a `API_TOKEN` olarak girilen değerin aynısı (Yankı'dan alınır; repoya/sohbete yazılmaz).
 - `LLM_URL`: boş kalır.
