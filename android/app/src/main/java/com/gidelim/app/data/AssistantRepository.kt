@@ -19,10 +19,10 @@ data class ChatMessage(
 }
 
 // Etkinlik asistanı.
-// ŞİMDİLİK: basit kurallarla çalışıyor (mesajdaki anahtar kelimelere bakıp filtre uyguluyor).
-// Türkçe ve İngilizce soruları anlar, cevabı uygulamanın dilinde gösterir.
-// Yankı'nın LLM modeli hazır olunca SADECE reply() fonksiyonu değişecek;
-// ekran ve mesaj listesi aynı kalacak.
+// Önce sunucudaki "assistant" fonksiyonuna sorulur (Yankı'nın LLM modeli). Model cevap verirse (source = "llm")
+// o cevap ve önerdiği etkinlikler gösterilir. Model kapalıysa / cevap vermezse (source = "fallback") ya da
+// ağ hatası olursa telefondaki kural tabanlı cevap (localReply) kullanılır: anahtar kelimelere bakıp filtre uygular,
+// Türkçe ve İngilizce anlar, cevabı uygulamanın dilinde gösterir.
 object AssistantRepository {
 
     private val TR = Locale.forLanguageTag("tr")
@@ -42,14 +42,21 @@ object AssistantRepository {
     var thinking by mutableStateOf(false)
         private set
 
-    // Kullanıcının mesajını ekler ve asistanın cevabını üretir (etkinlikler sunucuda aranır).
+    // Sunucuya giden geçmiş en fazla bu kadar mesaj
+    const val HISTORY_MAX = 10
+
+    // Kullanıcının mesajını ekler ve asistanın cevabını üretir.
     suspend fun send(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
+        // Geçmiş: bu mesajdan önceki son 10 mesaj (ekranda görünen hâliyle)
+        val history = messages.takeLast(HISTORY_MAX).map {
+            AssistantTurn(if (it.fromUser) "user" else "assistant", it.shownText)
+        }
         messages.add(ChatMessage(fromUser = true, text = clean))
         thinking = true
         val answer = try {
-            reply(clean)
+            llmReply(clean, history) ?: localReply(clean)
         } catch (e: Exception) {
             if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             bot(
@@ -83,7 +90,30 @@ object AssistantRepository {
         Category.STANDUP to listOf("comedy", "standup", "stand-up")
     )
 
-    private suspend fun reply(question: String): ChatMessage {
+    // Sunucudaki modelin cevabı; model kapalıysa ("fallback") ya da ağ hatası / zaman aşımı /
+    // anlaşılamayan cevap olursa null (o zaman yerel cevap kullanılır, kullanıcıya hata gösterilmez).
+    // Model cevabı mesajın dilinde gelir; textEn boş kalır (uygulama dili değişince çevrilmez).
+    private suspend fun llmReply(question: String, history: List<AssistantTurn>): ChatMessage? {
+        val answer = try {
+            EventRepository.api.assistant(question, history)
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            return null
+        }
+        if (answer.source != "llm" || answer.reply.isBlank()) return null
+        val ids = answer.eventIds.take(3)
+        // Kartlar için etkinlikleri getir; sunucunun sırası korunur. Getirilemezse metin yine gösterilir.
+        val events = try {
+            EventRepository.loadEvents(ids)
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            emptyList()
+        }
+        return ChatMessage(fromUser = false, text = answer.reply, eventIds = events.map { it.id })
+    }
+
+    // Telefondaki kural tabanlı cevap (sunucudaki model kapalıyken / ulaşılamazken).
+    private suspend fun localReply(question: String): ChatMessage {
         // Türkçe harf farkı önemsiz: "bugun", "ucretsiz", "yakinimda" da anlaşılır
         val q = normalizeText(question)
         fun has(word: String) = normalizeText(word) in q

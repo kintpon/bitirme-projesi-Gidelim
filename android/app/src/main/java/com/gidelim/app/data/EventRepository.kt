@@ -192,6 +192,13 @@ object EventRepository {
     suspend fun loadEvent(id: Int): Event? =
         cache[id] ?: remember(api.getEvents(listOf(id))).firstOrNull()
 
+    // Birden fazla etkinliği sunucudan getirir; ids sırası korunur (bulunamayanlar atlanır).
+    suspend fun loadEvents(ids: List<Int>): List<Event> {
+        if (ids.isEmpty()) return emptyList()
+        val byId = remember(api.getEvents(ids)).associateBy { it.id }
+        return ids.mapNotNull { byId[it] }
+    }
+
     // Etkinlik tarihi bugünden önceyse geçmiştir.
     fun isPast(event: Event): Boolean = LocalDate.parse(event.date).isBefore(LocalDate.now())
 

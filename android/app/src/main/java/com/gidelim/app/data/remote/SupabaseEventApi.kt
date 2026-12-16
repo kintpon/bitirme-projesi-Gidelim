@@ -2,6 +2,8 @@ package com.gidelim.app.data.remote
 
 import com.gidelim.app.data.Category
 import com.gidelim.app.data.Event
+import com.gidelim.app.data.AssistantAnswer
+import com.gidelim.app.data.AssistantTurn
 import com.gidelim.app.data.EventApi
 import com.gidelim.app.data.Review
 import com.gidelim.app.data.SearchParams
@@ -10,7 +12,11 @@ import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.add
@@ -99,6 +105,15 @@ private data class InteractionDto(
 @Serializable
 private data class RecResponse(@SerialName("event_ids") val eventIds: List<Long> = emptyList())
 
+@Serializable
+private data class AssistantResponse(
+    val reply: String = "",
+    @SerialName("event_ids") val eventIds: List<Long> = emptyList(),
+    val source: String = "fallback"
+)
+
+private const val ASSISTANT_TIMEOUT_MS = 25_000L
+
 // Etkinlik verisi Supabase'ten (docs/KUBRA_MOBIL_ENTEGRASYON.md'deki çağrılar).
 class SupabaseEventApi : EventApi {
 
@@ -142,6 +157,30 @@ class SupabaseEventApi : EventApi {
             body = buildJsonObject { put("limit", limit) }
         )
         return Supabase.json.decodeFromString(RecResponse.serializer(), response.bodyAsText()).eventIds.map { it.toInt() }
+    }
+
+    // Asistan: Edge Function LLM'i en fazla 20 sn bekler; telefonda 25 sn sonra vazgeçilir
+    // (uygulamanın diğer istekleri 10 sn'de keser, bu çağrı için süre uzatılıyor).
+    // Süre dolarsa ya da sunucu hata verirse hata fırlatılır; AssistantRepository yerel cevaba geçer.
+    override suspend fun assistant(message: String, history: List<AssistantTurn>): AssistantAnswer {
+        val body = buildJsonObject {
+            put("message", message)
+            putJsonArray("history") {
+                history.forEach { turn ->
+                    add(buildJsonObject {
+                        put("role", turn.role)
+                        put("text", turn.text)
+                    })
+                }
+            }
+        }
+        val response = db.functions.invoke("assistant") {
+            timeout { requestTimeoutMillis = ASSISTANT_TIMEOUT_MS }
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }.bodyAsText()
+        val dto = Supabase.json.decodeFromString(AssistantResponse.serializer(), response)
+        return AssistantAnswer(dto.reply, dto.eventIds.map { it.toInt() }, dto.source)
     }
 
     private fun ReviewDto.toReview() = Review(
