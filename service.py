@@ -3,6 +3,7 @@
 Çalıştırma:  API_TOKEN=gizli uvicorn service:app --port 8000
 Sıralanamayan aday (modelin tanımadığı ya da puanlanmayan) döndürülmez; hiçbiri sıralanamazsa boş liste döner.
 """
+import hmac
 import os
 import time
 from datetime import date
@@ -48,7 +49,8 @@ TOKEN = os.environ.get("API_TOKEN", "")
 
 
 def check_auth(authorization):
-    if TOKEN and authorization != f"Bearer {TOKEN}":
+    """API_TOKEN tanımlı değilse her istek reddedilir (servis service role anahtarıyla veri okur)."""
+    if not TOKEN or not hmac.compare_digest(authorization or "", f"Bearer {TOKEN}"):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 

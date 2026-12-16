@@ -1,7 +1,12 @@
 """Servis testleri (ek kütüphane yok): python test_service.py  — data/ ve models/ hazır olmalı."""
 import asyncio
 
+import os
+
+os.environ.setdefault("API_TOKEN", "test-token")
 import service as S
+
+AUTH = f"Bearer {os.environ['API_TOKEN']}"
 
 
 def t_unknown_ids_empty():
@@ -34,12 +39,12 @@ def t_assistant_backend_body():
             "profile": BACKEND_PROFILE, "events": events}
     r = S.AssistantReq.model_validate(body)
     assert r.interests == ["KONSER"] and r.dislikes == ["SPOR"] and r.age == 22 and r.budget_max == 500, r
-    out = S.assistant_endpoint(r, None)
+    out = S.assistant_endpoint(r, AUTH)
     ok = {e["id"] for e in events if e["price"] <= 500}
     assert out["event_ids"] and set(out["event_ids"]) <= ok, out
     old = S.AssistantReq.model_validate({"message": "konser öner", "today": "2026-01-01", "events": events,
                                          "interests": ["KONSER"], "interest_tags": ["rock"]})
-    assert old.interests == ["KONSER"] and S.assistant_endpoint(old, None)["event_ids"]
+    assert old.interests == ["KONSER"] and S.assistant_endpoint(old, AUTH)["event_ids"]
 
 
 def t_age():
@@ -54,6 +59,22 @@ def t_age():
     adult = [int(D.ev.id[i]) for i in range(len(D.ev)) if D.ev_age[i] >= 18][:5]
     assert adult and S.recommend(S.RecReq(user_id="x", age=15, interests=["KONSER"], candidate_event_ids=adult)) == []
     assert S.recommend(S.RecReq(user_id="x", age=30, interests=["KONSER"], candidate_event_ids=adult))
+
+
+def t_auth():
+    from fastapi import HTTPException
+    def code(tok, header):
+        S.TOKEN = tok
+        try:
+            S.check_auth(header)
+            return 200
+        except HTTPException as e:
+            return e.status_code
+    old = S.TOKEN
+    assert code("", None) == 401 and code("", "Bearer ") == 401          # token tanımsız: herkes reddedilir
+    assert code("abc", None) == 401 and code("abc", "Bearer x") == 401
+    assert code("abc", "Bearer abc") == 200
+    S.TOKEN = old
 
 
 async def main():
