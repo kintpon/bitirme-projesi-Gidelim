@@ -1,0 +1,6 @@
+data/
+models/
+llm_data/*.jsonl
+__pycache__/
+.env
+.env.*
