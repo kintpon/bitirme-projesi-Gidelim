@@ -41,6 +41,16 @@ type Answer = { reply: string; event_ids: number[] };
 
 const ALL_CATEGORIES = ["KONSER", "TIYATRO", "SPOR", "SERGI", "FESTIVAL", "ATOLYE", "STANDUP"];
 
+function calcAge(today: string, birthDate: string | null, birthYear: number | null): number | null {
+  const ref = birthDate ?? (birthYear !== null ? `${birthYear}-12-31` : null);
+  if (!ref) return null;
+  const [ty, tm, td] = today.split("-").map(Number);
+  const [by, bm, bd] = ref.slice(0, 10).split("-").map(Number);
+  let age = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) age--;
+  return age;
+}
+
 async function callLLM(input: LlmInput): Promise<Answer | null> {
   const url = Deno.env.get("LLM_URL");
   if (!url) return null;
@@ -109,9 +119,10 @@ Deno.serve(async (req) => {
 
   const { data: p } = await auth.client
     .from("profiles")
-    .select("interests, interest_tags, disliked_categories, budget_min, budget_max, free_time, birth_year, is_student, prefers_accessible")
+    .select("interests, interest_tags, disliked_categories, budget_min, budget_max, free_time, birth_date, birth_year, is_student, prefers_accessible")
     .eq("id", auth.user.id)
     .single();
+  const birthDate = typeof p?.birth_date === "string" ? p.birth_date : null;
   const birthYear = typeof p?.birth_year === "number" ? p.birth_year : null;
   const userProfile: UserProfile = {
     interests: (p?.interests as string[]) ?? [],
@@ -120,7 +131,7 @@ Deno.serve(async (req) => {
     budget_min: typeof p?.budget_min === "number" ? p.budget_min : null,
     budget_max: typeof p?.budget_max === "number" ? p.budget_max : null,
     free_time: (p?.free_time as string[]) ?? [],
-    age: birthYear !== null ? Number(today.slice(0, 4)) - birthYear : null,
+    age: calcAge(today, birthDate, birthYear),
     is_student: Boolean(p?.is_student),
     prefers_accessible: Boolean(p?.prefers_accessible),
   };
