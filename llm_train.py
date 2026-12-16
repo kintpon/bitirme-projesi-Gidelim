@@ -69,7 +69,7 @@ if not args.eval_only:
                               per_device_train_batch_size=1, gradient_accumulation_steps=16, per_device_eval_batch_size=1,
                               eval_strategy="epoch", save_strategy="epoch", load_best_model_at_end=True,
                               metric_for_best_model="eval_loss", save_total_limit=1, bf16=True, logging_steps=10,
-                              lr_scheduler_type="cosine", warmup_ratio=0.05, report_to=[], seed=args.seed,
+                              lr_scheduler_type="cosine", warmup_steps=8, report_to=[], seed=args.seed,
                               remove_unused_columns=False)
     t0 = time.time()
     Trainer(model=model, args=targs, train_dataset=[encode(r) for r in train], eval_dataset=[encode(r) for r in val],

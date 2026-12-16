@@ -74,3 +74,7 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 
 ## Servis profil alanları (2026-12-16)
 - `service.py` + yeni `service_profile.py`: /recommend `dislikes, free_time, budget_min/max, birth_year, is_student, prefers_accessible` kabul eder; yeni kullanıcı vektörü, bonuslar ve kesin filtre (kategori/bütçe/yaş) bunlardan; CSV kullanıcıda `D.allowed` filtresi. TestClient ile denendi (filtre ihlali yok). Rapor notları YANKI_RAPOR_GUNCELLEME.md 3b.
+
+## Adım 9-10 — LLM eğitimi (2026-12-16, dizüstü RTX 3060 6 GB, 4-bit QLoRA)
+- Test 100 elle yazılmış örnek, taban → fine-tune. Qwen3.5-2B: filtre tam doğru 0.095→0.968, etiket F1 0.468→0.970, gecikme ort 4.8 / en uzun 29.8 sn, eğitim 280 dk. Llama-3.2-3B: 0.016→0.984, F1 0.264→0.941, 4.2 / 7.4 sn, 37 dk.
+- Seçim (kullanıcı): Llama-3.2-3B. `llm_train.py`: yeni transformers'ta `warmup_ratio` kalktığı için `warmup_steps=8` (150 adımın %5'i). Adapter/sonuç dosyaları laptopta models/ altında (git dışı). Test eğitimle aynı üslupta, gerçek kullanıcıda düşebilir.
