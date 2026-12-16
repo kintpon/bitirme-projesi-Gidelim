@@ -45,9 +45,7 @@ def load():
     for c in ("student_discount", "accessible"):
         ev[c] = ev[c].fillna(False).astype(bool)
     ev["age_limit"] = pd.to_numeric(ev.age_limit)
-    it = it.rename(columns={"disliked_categories": "dislikes"})
-    if "age" not in it and "birth_year" in it:                 # eski görünüm: doğum yılı -> yaş
-        it["age"] = pd.Timestamp.now().year - pd.to_numeric(it.birth_year)
+    it = it.rename(columns={"disliked_categories": "dislikes"})   # yaş sadece `age` sütunundan; birth_year okunmaz
     it = it.reindex(columns=sorted(set(pr_cols + it_cols), key=(pr_cols + it_cols).index))
     pr = it[pr_cols].drop_duplicates("user_id", keep="last").reset_index(drop=True)
     for c in ("interests", "interest_tags", "dislikes", "free_time"):

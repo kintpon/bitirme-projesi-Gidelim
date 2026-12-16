@@ -47,7 +47,8 @@ Anahtarlar hiçbir dosyaya yazılmaz ve loglanmaz. Servis sadece okur (PostgREST
   etiket...) vektör üretir. Model sözlüğünde olmayan kategori/semt bilinmeyen değer (embedding ortalaması) olarak,
   bilinmeyen etiket yok sayılarak işlenir.
 - Supabase'e ulaşılamazsa servis çökmez, son başarılı veriyle devam eder; hiç veri yoksa `[]` döner.
-- `v_training_interactions`'tan `age` sütunu beklenir (yoksa `birth_year`'dan hesaplanır).
+- Yaş sadece `v_training_interactions`'ın `age` sütunundan alınır; `birth_year` okunmaz (kaldırılınca servis bozulmaz).
+  `age` boşsa yaş bilinmiyor sayılır.
 
 ## Yerelde çalıştırma
 ```bash
@@ -82,5 +83,16 @@ Model dosyası kopyalanmaz: Docker build sırasında `synthetic_data.py` (sabit 
 ```powershell
 npx supabase secrets set RECOMMENDER_URL=https://<render-adresi>/recommend RECOMMENDER_TOKEN=<API_TOKEN ile aynı>
 ```
-- `RECOMMENDER_TOKEN`: Render'a `API_TOKEN` olarak girilen değerin aynısı (Yankı'dan alınır; repoya/sohbete yazılmaz).
+- `RECOMMENDER_TOKEN`: Render'a `API_TOKEN` olarak girilen değerin aynısı. **Yazılı gönderilmez** (WhatsApp, e-posta,
+  repo, sohbet yok); Tuğra'ya sesli ya da yüz yüze iletilir.
 - `LLM_URL`: boş kalır.
+
+## Kurulum sonrası kontrol listesi
+- [ ] Render hesabında **başka ücretsiz servis yok** (750 saatlik aylık kota sadece bu servise yeter; ikinci servis
+      olursa ay sonunda kapanır).
+- [ ] `/health` → `"ok": true, "source": "supabase"`.
+- [ ] UptimeRobot monitörü açık (5 dk, `/health`).
+- [ ] `RECOMMENDER_URL` Tuğra'ya iletildi, `RECOMMENDER_TOKEN` sesli/yüz yüze iletildi; Tuğra `supabase secrets set` yaptı.
+- [ ] Deneme 1: uygulamada "Senin için" ekranı açılınca `recommendations` cevabında `"source": "model"`.
+- [ ] Deneme 2: Render'da servis durdurulunca (Suspend) aynı ekran `"source": "fallback"` dönüyor ve **ekran boş değil**.
+      Sonra servisi tekrar başlat.

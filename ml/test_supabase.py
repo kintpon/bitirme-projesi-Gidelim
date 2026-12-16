@@ -21,7 +21,7 @@ EVENTS = [dict(id=1000 + i, name=f"E{i}", category=["KONSER", "SPOR", "OPERA"][i
                description="", rating_avg=0, rating_count=0, going_count=0) for i in range(120)]
 INTER = [dict(user_id="u1", event_id=1000 + i, category="KONSER", action=a, created_at="2026-12-10T10:00:00+00:00",
               attended=None, rating=None, interests=["KONSER"], interest_tags=["rock"], budget_min=None,
-              budget_max=500, disliked_categories=["SPOR"], free_time=[], birth_year=2000, age=26,
+              budget_max=500, disliked_categories=["SPOR"], free_time=[], age=26,
               is_student=None, prefers_accessible=False) for i, a in [(3, "CLICK"), (6, "GOING"), (9, "VIEW")]]
 SEEN = {"methods": set(), "keys": set(), "pages": 0}
 
@@ -70,6 +70,15 @@ async def main():
         assert hist_only and all(cat[i]["category"] != "SPOR" for i in hist_only), hist_only
         assert S.recommend(req(user_id="yeni")) and S.recommend(req(candidate_event_ids=[1, 2])) == []
         print("OK sadece geçmiş / cold-start / bilinmeyen ID -> []")
+        assert S.ST["D"].pr.age.tolist() == [26]
+        INTER.append(dict(INTER[0], user_id="u2", event_id=1001, birth_year=1990))   # age yok, eski birth_year var
+        del INTER[-1]["age"]
+        S.refresh()
+        pr = S.ST["D"].pr.set_index("user_id")
+        assert pr.age["u1"] == 26 and pr.age.isna()["u2"] and "birth_year" not in pr
+        assert S.recommend(req(user_id="u2"))                      # yaş bilinmiyor: çalışır, 18+ elenir
+        assert not any(cat[i]["age_limit"] for i in S.recommend(req(user_id="u2", limit=50)))
+        print("OK yaş sadece age sütunundan; birth_year yok sayılır, age yoksa servis bozulmaz")
         before = S.ST["loaded_at"]
         srv.shutdown()
         srv.server_close()
