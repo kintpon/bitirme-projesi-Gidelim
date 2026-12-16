@@ -82,6 +82,13 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 ## Backend uyumu (2026-12-16)
 - Tuğra'nın `recommendations` fonksiyonu profili `profile` nesnesi içinde, `disliked_categories` ve `age` adlarıyla gönderiyor; servis düz `dislikes`/`birth_year` bekliyordu, profil yok sayılıyordu. `service.py` `RecReq`'e ön-dönüştürücü eklendi (`profile` düzleştirilir, `disliked_categories`→`dislikes`, `age`→`birth_year = 2026 - age`). Eski düz biçim de çalışıyor. Backend ve sahte istekle denendi.
 
+## 2026-12-16 — servis canlıya hazırlık
+- Sıralanamayan aday döndürülmez; hiçbiri sıralanamazsa `[]` (backend SQL yedeğine geçer).
+- `/recommend` ve `/assistant` backend `profile` biçimini kabul eder; yaş doğrudan `age` (sabit YEAR kalktı, sentetik veri `age` üretir).
+- `API_TOKEN` yoksa korumalı uçlar 401. Supabase'den salt okuma (`supabase_data.py`), 10 dk'da bir yenileme.
+- Kod `ml/` altına taşındı; Dockerfile (torch CPU, model build'de seed'li). Sunucu: Render free + UptimeRobot.
+- Testler: `python test_service.py`, `python test_supabase.py` (ml/ içinden).
+
 ## Çalışma kuralları (eski kök CLAUDE.md'den taşındı)
 ML kodu artık `ml/` klasöründe; komutlar `ml/` içinden çalıştırılır.
 
