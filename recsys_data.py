@@ -11,6 +11,8 @@ SLOTS = ["WEEKDAY_DAY", "WEEKDAY_EVENING", "WEEKEND_DAY", "WEEKEND_EVENING"]
 
 
 def arr(s):
+    if isinstance(s, (list, tuple)):          # Supabase JSON dizisi
+        return [str(x) for x in s]
     s = str(s).strip("{}")
     return [x for x in s.split(",") if x] if s != "nan" else []
 
@@ -26,10 +28,11 @@ def multihot(lists, vocab):
 
 
 class Data:
-    def __init__(self, d="data", q_val=0.8, q_test=0.9):
-        ev = pd.read_csv(f"{d}/events.csv")
-        pr = pd.read_csv(f"{d}/profiles.csv")
-        it = pd.read_csv(f"{d}/interactions.csv")
+    def __init__(self, d="data", q_val=0.8, q_test=0.9, frames=None, vocab=None):
+        """frames=(events, profiles, interactions) verilirse CSV yerine onlar kullanılır (Supabase).
+        vocab=(tags, districts) verilirse sözlük modelden gelir; sözlükte olmayan semt/kategori -1 (bilinmeyen) olur."""
+        ev, pr, it = frames if frames is not None else (
+            pd.read_csv(f"{d}/events.csv"), pd.read_csv(f"{d}/profiles.csv"), pd.read_csv(f"{d}/interactions.csv"))
         self.ev, self.pr = ev, pr
         self.E, self.U = len(ev), len(pr)
         e_idx = {i: k for k, i in enumerate(ev.id)}
@@ -44,27 +47,29 @@ class Data:
         self.t_test = it.created_at.quantile(q_test)
         # etkinlik
         self.ev_dt = pd.to_datetime(ev.date + " " + ev.time.astype(str)).to_numpy()
-        self.ev_cat = ev.category.map({c: i for i, c in enumerate(CATS)}).to_numpy()
-        self.districts = sorted(ev.district.unique())
-        self.ev_dist = ev.district.map({d_: i for i, d_ in enumerate(self.districts)}).to_numpy()
+        self.ev_cat = ev.category.map({c: i for i, c in enumerate(CATS)}).fillna(-1).astype(int).to_numpy()
+        self.districts = list(vocab[1]) if vocab else sorted(ev.district.unique())
+        self.ev_dist = ev.district.map({d_: i for i, d_ in enumerate(self.districts)}).fillna(-1).astype(int).to_numpy()
         dt = pd.to_datetime(ev.date + " " + ev.time.astype(str))
         self.ev_dow = dt.dt.dayofweek.to_numpy()
         self.ev_slot = (np.where(self.ev_dow >= 5, 2, 0) + (dt.dt.hour.to_numpy() >= 17)).astype(int)
         self.ev_tags_l = [arr(t) for t in ev.tags]
         self.pr_tags_l = [arr(t) for t in pr.interest_tags]
-        self.tags = sorted({t for xs in self.ev_tags_l + self.pr_tags_l for t in xs})
+        self.tags = list(vocab[0]) if vocab else sorted({t for xs in self.ev_tags_l + self.pr_tags_l for t in xs})
         self.ev_age = ev.age_limit.fillna(0).to_numpy()
         # kesin filtre matrisi (dislikes, bütçe, yaş) — uygulamadaki backend filtresiyle aynı
-        dis = multihot([arr(x) for x in pr.dislikes], CATS) > 0
-        age = pr.age.to_numpy()
-        self.allowed = (~dis[:, self.ev_cat]
-                        & (ev.price.to_numpy()[None, :] <= pr.budget_max.to_numpy()[:, None])
+        # (boş alan: o filtre yok; yaş bilinmiyorsa 0 kabul edilir -> yaş sınırlı etkinlik elenir, backend v3 ile aynı)
+        dis = np.hstack([multihot([arr(x) for x in pr.dislikes], CATS) > 0, np.zeros((len(pr), 1), bool)])
+        age = pr.age.fillna(0).to_numpy()
+        self.allowed = (~dis[:, self.ev_cat]                       # bilinmeyen kategori (-1) son sütuna (False) düşer
+                        & (ev.price.to_numpy()[None, :] <= pr.budget_max.fillna(np.inf).to_numpy()[:, None])
                         & (self.ev_age[None, :] <= age[:, None]))
 
     # ---------- özellikler ----------
     def user_features(self):
         pr = self.pr
-        num = np.stack([np.log1p(pr.budget_min) / 8, np.log1p(pr.budget_max) / 8, pr.age / 60,
+        fill = lambda s, v: s.fillna(s.mean()).fillna(v)          # boş profil alanı: ortalama
+        num = np.stack([np.log1p(fill(pr.budget_min, 0)) / 8, np.log1p(fill(pr.budget_max, 600)) / 8, fill(pr.age, 30) / 60,
                         pr.is_student.astype(float), pr.prefers_accessible.astype(float)], 1)
         return np.hstack([multihot([arr(x) for x in pr.interests], CATS),
                           multihot([arr(x) for x in pr.dislikes], CATS),

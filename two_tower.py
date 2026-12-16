@@ -28,8 +28,13 @@ class TwoTower(nn.Module):
         self.etower = mlp(8 + 8 + 4 + 4 + 16 + n_num)
         self.utower = mlp(n_user_feat + 64)          # profil + geçmiş (ağırlıklı ortalama) vektörü
 
+    @staticmethod
+    def emb(layer, idx):
+        """-1 (sözlükte olmayan kategori/semt): embedding ortalaması. Eğitimde -1 yok, sonuç değişmez."""
+        return torch.where((idx < 0)[:, None], layer.weight.mean(0), layer(idx.clamp(min=0)))
+
     def event_vecs(self, e):
-        x = torch.cat([self.cat_emb(e["cat"]), self.dist_emb(e["dist"]), self.slot_emb(e["slot"]),
+        x = torch.cat([self.emb(self.cat_emb, e["cat"]), self.emb(self.dist_emb, e["dist"]), self.slot_emb(e["slot"]),
                        self.dow_emb(e["dow"]), self.tag_lin(e["tags"]), e["num"]], 1)
         return F.normalize(self.etower(x), dim=1)
 
