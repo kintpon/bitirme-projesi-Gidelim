@@ -8,20 +8,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,12 +38,14 @@ import com.gidelim.app.data.Category
 import com.gidelim.app.data.EventRepository
 import com.gidelim.app.data.FreeTime
 import com.gidelim.app.data.PRICE_MAX
+import com.gidelim.app.data.PRICE_STEP
+import com.gidelim.app.data.priceLimitOrNull
 import com.gidelim.app.data.ProfileRepository
 import com.gidelim.app.data.UserPreferences
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-// "Tercihlerin": öneriler için bütçe, sevmediğin türler, boş zaman, doğum yılı, öğrenci ve
+// "Tercihlerin": öneriler için bütçe, sevmediğin türler, boş zaman, öğrenci ve
 // erişilebilir mekân tercihi. Sunucudaki profile kaydedilir.
 // İki yerde kullanılıyor:
 //  - Kayıttan sonra, ilgi alanlarından hemen sonra (isOnboarding = true): geri butonu yok, "Şimdilik atla" var.
@@ -66,10 +63,8 @@ fun PreferencesScreen(isOnboarding: Boolean, onDone: () -> Unit, onBack: () -> U
     var budgetMax by remember { mutableIntStateOf(start.budgetMax ?: PRICE_MAX) }
     var disliked by remember { mutableStateOf(start.disliked - interests.toSet()) }
     var freeTime by remember { mutableStateOf(start.freeTime) }
-    var birthYear by remember { mutableStateOf(start.birthYear) }
     var student by remember { mutableStateOf(start.isStudent) }
     var accessible by remember { mutableStateOf(start.prefersAccessible) }
-    var pickingYear by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -110,11 +105,11 @@ fun PreferencesScreen(isOnboarding: Boolean, onDone: () -> Unit, onBack: () -> U
                 RangeSlider(
                     value = budgetMin.toFloat()..budgetMax.toFloat(),
                     onValueChange = { range ->
-                        budgetMin = (range.start / 50).roundToInt() * 50
-                        budgetMax = (range.endInclusive / 50).roundToInt() * 50
+                        budgetMin = (range.start / PRICE_STEP).roundToInt() * PRICE_STEP
+                        budgetMax = (range.endInclusive / PRICE_STEP).roundToInt() * PRICE_STEP
                     },
                     valueRange = 0f..PRICE_MAX.toFloat(),
-                    steps = PRICE_MAX / 50 - 1
+                    steps = PRICE_MAX / PRICE_STEP - 1
                 )
             }
 
@@ -162,14 +157,6 @@ fun PreferencesScreen(isOnboarding: Boolean, onDone: () -> Unit, onBack: () -> U
                 }
             }
 
-            // Doğum yılı (zorunlu: yaşa uygun olmayan etkinlikler gösterilmesin diye; değiştirilebilir, silinemez)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.prefs_birth_year), style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = { pickingYear = true }) {
-                    Text(birthYear?.toString() ?: stringResource(R.string.prefs_birth_year_choose), color = colors.onSurface)
-                }
-            }
-
             // Öğrenci / erişilebilir mekân
             PreferenceSwitch(
                 title = stringResource(R.string.pref_student),
@@ -191,10 +178,9 @@ fun PreferencesScreen(isOnboarding: Boolean, onDone: () -> Unit, onBack: () -> U
             onClick = {
                 val prefs = UserPreferences(
                     budgetMin = budgetMin.takeIf { it > 0 },
-                    budgetMax = budgetMax.takeIf { it < PRICE_MAX },
+                    budgetMax = priceLimitOrNull(budgetMax),
                     disliked = disliked,
                     freeTime = freeTime,
-                    birthYear = birthYear,
                     isStudent = student,
                     prefersAccessible = accessible
                 )
@@ -217,14 +203,6 @@ fun PreferencesScreen(isOnboarding: Boolean, onDone: () -> Unit, onBack: () -> U
             }
         }
     }
-
-    if (pickingYear) {
-        BirthYearDialog(
-            current = birthYear,
-            onPick = { birthYear = it; pickingYear = false },
-            onDismiss = { pickingYear = false }
-        )
-    }
 }
 
 // Başlık + soluk açıklama + sağda anahtar
@@ -241,84 +219,5 @@ private fun PreferenceSwitch(title: String, subtitle: String, checked: Boolean, 
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-// Doğum yılı seçici: en yeniden eskiye yıllar (kayıt formu, "Tercihlerin" ve doğum yılı ekranı)
-@Composable
-fun BirthYearDialog(current: Int?, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    val years = (ProfileRepository.birthYearMax() downTo ProfileRepository.BIRTH_YEAR_MIN).toList()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.prefs_birth_year)) },
-        text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                items(years) { y ->
-                    Text(
-                        text = y.toString(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (y == current) FontWeight.Bold else FontWeight.Normal,
-                        color = if (y == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPick(y) }
-                            .padding(vertical = 12.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
-    )
-}
-
-// Hesapta doğum yılı yoksa (eski hesaplar) girişte bir kez sorulur; girilmeden uygulamaya geçilmez.
-@Composable
-fun BirthYearScreen(modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    var year by remember { mutableStateOf<Int?>(null) }
-    var picking by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.birth_title),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Text(text = stringResource(R.string.birth_text), style = MaterialTheme.typography.bodyLarge)
-        OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(year?.toString() ?: stringResource(R.string.prefs_birth_year_choose), color = colors.onSurface)
-        }
-        error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.error) }
-        Button(
-            onClick = {
-                scope.launch {
-                    saving = true
-                    // Kaydedilince ProfileRepository.preferences.birthYear dolar, uygulama kendiliğinden devam eder
-                    error = ProfileRepository.savePreferences(ProfileRepository.preferences.copy(birthYear = year))
-                    saving = false
-                }
-            },
-            enabled = !saving && year != null,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (saving) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Text(stringResource(R.string.common_save))
-        }
-    }
-
-    if (picking) {
-        BirthYearDialog(
-            current = year,
-            onPick = { year = it; error = null; picking = false },
-            onDismiss = { picking = false }
-        )
     }
 }

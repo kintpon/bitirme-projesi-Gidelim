@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gidelim.app.R
+import com.gidelim.app.data.ServerErrors
 
 // Sunucudan veri beklenirken: ortada dönen gösterge
 @Composable
@@ -66,7 +67,9 @@ class ServerAction(private val scope: CoroutineScope, private val context: Conte
     var busy by mutableStateOf(false)
         private set
 
-    fun run(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
+    // errors: sunucu hata kodu → gösterilecek mesaj (ör. "BLOCKED" → "Bu kişi davet edilemiyor.").
+    // Listede olmayan hatalarda genel "yapılamadı" mesajı çıkar.
+    fun run(onSuccess: () -> Unit = {}, errors: Map<String, Int> = emptyMap(), block: suspend () -> Unit) {
         if (busy) return
         scope.launch {
             busy = true
@@ -76,7 +79,8 @@ class ServerAction(private val scope: CoroutineScope, private val context: Conte
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(context, R.string.error_action, Toast.LENGTH_SHORT).show()
+                val message = ServerErrors.codeOf(e)?.let { errors[it] } ?: R.string.error_action
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             } finally {
                 busy = false
             }

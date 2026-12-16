@@ -1,5 +1,8 @@
 package com.gidelim.app.ui.screens
 
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import com.gidelim.app.data.ServerErrors
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.graphics.Bitmap
@@ -66,6 +69,8 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
     var showInvite by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Friend?>(null) } // "Arkadaşlıktan çıkar" onayı
+    var blocking by remember { mutableStateOf<Friend?>(null) } // "Engelle" onayı
+    var menuFor by remember { mutableStateOf<String?>(null) }  // açık olan "⋮" menüsü (kişi id)
     val action = rememberServerAction()
 
     // Listeleri sunucudan al (ilk açılışta bekleme; sonra eldeki liste görünürken yenilenir)
@@ -191,7 +196,22 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
             items(friends, key = { "f${it.id}" }) { user ->
                 UserRow(user) {
-                    TextButton(onClick = { removing = user }) { Text(stringResource(R.string.common_remove), color = colors.onSurfaceVariant) }
+                    // "⋮" menüsü: Arkadaşlıktan çıkar / Engelle (ikisi de onay penceresiyle)
+                    Box {
+                        IconButton(onClick = { menuFor = user.id }) {
+                            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.friends_menu), tint = colors.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = menuFor == user.id, onDismissRequest = { menuFor = null }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.friends_remove_action)) },
+                                onClick = { menuFor = null; removing = user }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.friends_block), color = colors.error) },
+                                onClick = { menuFor = null; blocking = user }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -211,6 +231,20 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
 
+    blocking?.let { user ->
+        AlertDialog(
+            onDismissRequest = { blocking = null },
+            title = { Text(stringResource(R.string.friends_block_q, user.name)) },
+            text = { Text(stringResource(R.string.friends_block_text)) },
+            confirmButton = {
+                TextButton(enabled = !action.busy, onClick = {
+                    action.run(onSuccess = { blocking = null }) { FriendRepository.block(user.id) }
+                }) { Text(stringResource(R.string.friends_block), color = colors.error) }
+            },
+            dismissButton = { TextButton(onClick = { blocking = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+
     if (showInvite) {
         ModalBottomSheet(
             onDismissRequest = { showInvite = false },
@@ -226,7 +260,9 @@ fun FriendsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 private fun StatusAction(user: Friend, action: ServerAction) {
     val colors = MaterialTheme.colorScheme
     when (FriendRepository.status(user.id)) {
-        FriendStatus.NONE -> Button(enabled = !action.busy, onClick = { action.run { FriendRepository.sendRequest(user.id) } }) {
+        FriendStatus.NONE -> Button(enabled = !action.busy, onClick = {
+            action.run(errors = mapOf(ServerErrors.BLOCKED to R.string.error_request_blocked)) { FriendRepository.sendRequest(user.id) }
+        }) {
             Text(stringResource(R.string.friends_send_request))
         }
         FriendStatus.REQUEST_SENT -> TextButton(enabled = !action.busy, onClick = { action.run { FriendRepository.cancelRequest(user.id) } }) {
@@ -381,7 +417,7 @@ fun InviteDialog(code: String, onClose: () -> Unit) {
         confirmButton = {
             if (canAccept) {
                 Button(enabled = !action.busy, onClick = {
-                    action.run(onSuccess = onClose) { FriendRepository.acceptInvite(code) }
+                    action.run(onSuccess = onClose, errors = mapOf(ServerErrors.BLOCKED to R.string.error_request_blocked)) { FriendRepository.acceptInvite(code) }
                 }) { Text(stringResource(R.string.common_accept)) }
             } else {
                 TextButton(onClick = onClose) { Text(stringResource(R.string.common_ok)) }

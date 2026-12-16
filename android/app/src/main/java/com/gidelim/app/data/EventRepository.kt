@@ -18,8 +18,13 @@ enum class DateFilter(val trLabel: String, val enLabel: String) {
     val label: String get() = localized(trLabel, enLabel)
 }
 
-// Fiyat kaydırıcısının üst sınırı; kaydırıcı en sağdaysa üst sınır yok ("1000+ ₺")
-const val PRICE_MAX = 1000
+// Fiyat / bütçe kaydırıcısının üst ucu; kaydırıcı en sağdaysa "Sınırsız" (sunucuya null gider)
+const val PRICE_MAX = 5000
+// Kaydırıcı adımı (TL)
+const val PRICE_STEP = 100
+
+// Kaydırıcının üst ucu → sunucuya giden üst sınır: en sağdaysa "Sınırsız" (null)
+fun priceLimitOrNull(sliderValue: Int): Int? = sliderValue.takeIf { it < PRICE_MAX }
 
 // Mesafe filtresi seçenekleri. km = null: sınır yok.
 enum class DistanceFilter(private val trLabel: String, val km: Double?, private val enLabel: String = trLabel) {

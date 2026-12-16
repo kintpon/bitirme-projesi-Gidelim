@@ -3,6 +3,7 @@ package com.gidelim.app.data.remote
 import com.gidelim.app.data.Group
 import com.gidelim.app.data.GroupApi
 import com.gidelim.app.data.GroupData
+import com.gidelim.app.data.GroupInvite
 import com.gidelim.app.data.GroupPlan
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
@@ -39,6 +40,19 @@ private data class SuggestionDto(
 )
 
 @Serializable
+private data class InviteDto(
+    @SerialName("invite_id") val inviteId: Long,
+    @SerialName("group_id") val groupId: Long,
+    @SerialName("group_name") val groupName: String = "",
+    @SerialName("inviter_id") val inviterId: String,
+    @SerialName("inviter_name") val inviterName: String? = null,
+    @SerialName("inviter_username") val inviterUsername: String? = null,
+    @SerialName("invitee_id") val inviteeId: String,
+    @SerialName("invitee_name") val inviteeName: String? = null,
+    @SerialName("invitee_username") val inviteeUsername: String? = null
+)
+
+@Serializable
 private data class VoteDto(
     @SerialName("suggestion_id") val suggestionId: Long,
     @SerialName("user_id") val userId: String,
@@ -52,8 +66,22 @@ class SupabaseGroupApi : GroupApi {
 
     // Gruplar → üyeler → öneriler → oylar (4 istek; grup yoksa 1)
     override suspend fun load(): GroupData {
+        // Bekleyen davetler: bana gelenler ve yöneticisi olduğum gruplara gönderilenler (sunucu süzer)
+        val invites = db.from("v_group_invites").select { order("created_at", Order.ASCENDING) }
+            .decodeList<InviteDto>()
+            .map {
+                GroupInvite(
+                    id = it.inviteId,
+                    groupId = it.groupId.toInt(),
+                    groupName = it.groupName,
+                    inviterId = it.inviterId,
+                    inviterName = it.inviterName?.takeIf { n -> n.isNotBlank() } ?: "@${it.inviterUsername ?: ""}",
+                    inviteeId = it.inviteeId,
+                    inviteeName = it.inviteeName?.takeIf { n -> n.isNotBlank() } ?: "@${it.inviteeUsername ?: ""}"
+                )
+            }
         val groups = db.from("v_my_groups").select().decodeList<GroupDto>()
-        if (groups.isEmpty()) return GroupData(emptyList(), emptyList(), emptyMap())
+        if (groups.isEmpty()) return GroupData(emptyList(), emptyList(), emptyMap(), invites)
         val groupIds = groups.map { it.id }
 
         val members = db.from("v_group_members").select {
@@ -98,7 +126,8 @@ class SupabaseGroupApi : GroupApi {
                     proposedBy = s.suggestedBy
                 )
             },
-            names = names
+            names = names,
+            invites = invites
         )
     }
 
@@ -108,11 +137,22 @@ class SupabaseGroupApi : GroupApi {
             putJsonArray("p_member_ids") { memberIds.forEach { add(it) } }
         }).decodeAs<Long>().toInt()
 
-    override suspend fun addMember(groupId: Int, userId: String) {
-        db.postgrest.rpc("add_group_member", buildJsonObject {
+    override suspend fun invite(groupId: Int, userId: String) {
+        db.postgrest.rpc("invite_to_group", buildJsonObject {
             put("p_group_id", groupId)
             put("p_user_id", userId)
         })
+    }
+
+    override suspend fun respondInvite(inviteId: Long, accept: Boolean) {
+        db.postgrest.rpc("respond_group_invite", buildJsonObject {
+            put("p_invite_id", inviteId)
+            put("p_accept", accept)
+        })
+    }
+
+    override suspend fun cancelInvite(inviteId: Long) {
+        db.postgrest.rpc("cancel_group_invite", buildJsonObject { put("p_invite_id", inviteId) })
     }
 
     override suspend fun removeMember(groupId: Int, userId: String) {

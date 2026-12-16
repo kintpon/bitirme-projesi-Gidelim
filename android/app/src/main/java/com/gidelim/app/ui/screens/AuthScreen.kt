@@ -117,10 +117,7 @@ private fun LoginForm(onGoToRegister: () -> Unit) {
 
     OrDivider()
 
-    OutlinedButton(
-        onClick = { error = AuthRepository.loginWithGoogle() },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text(stringResource(R.string.auth_google), color = colors.onSurface) }
+    GoogleSignInButton(onError = { error = it })
 
     SwitchLink(text = stringResource(R.string.login_no_account), action = stringResource(R.string.register_button), onClick = onGoToRegister)
 
@@ -147,7 +144,7 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
     var password by rememberSaveable { mutableStateOf("") }
     var repeat by rememberSaveable { mutableStateOf("") }
     var kvkk by rememberSaveable { mutableStateOf(false) }
-    var birthYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var birthDate by rememberSaveable { mutableStateOf<java.time.LocalDate?>(null) }
     var pickingYear by rememberSaveable { mutableStateOf(false) }
     var submitted by rememberSaveable { mutableStateOf(false) } // hatalar ilk denemeden sonra gösterilir
     var error by rememberSaveable { mutableStateOf<String?>(null) }
@@ -197,18 +194,18 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
         imeAction = ImeAction.Done
     )
 
-    // Doğum yılı (zorunlu): yaş sınırlı etkinlikleri doğru göstermek için.
+    // Doğum tarihi (zorunlu): yaş sınırlı etkinlikleri doğru göstermek için; en az 13 yaş.
     // Öğrenci / erişilebilir mekân gibi diğer tercihler kayıttan sonra "Tercihlerin" adımında soruluyor.
-    val yearError = fieldError(ProfileRepository.validateBirthYear(birthYear))
+    val yearError = fieldError(ProfileRepository.validateBirthDate(birthDate))
     OutlinedButton(onClick = { pickingYear = true }, modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = birthYear?.let { stringResource(R.string.register_birth_year_value, it) }
-                ?: stringResource(R.string.register_birth_year),
+            text = birthDate?.let { stringResource(R.string.register_birth_date_value, fullDate(it)) }
+                ?: stringResource(R.string.register_birth_date),
             color = if (yearError != null) colors.error else colors.onSurface
         )
     }
     Text(
-        text = yearError ?: stringResource(R.string.register_birth_year_hint),
+        text = yearError ?: stringResource(R.string.register_birth_date_hint),
         style = MaterialTheme.typography.bodySmall,
         color = if (yearError != null) colors.error else colors.onSurfaceVariant
     )
@@ -232,7 +229,7 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
             submitted = true
             scope.launch {
                 busy = true
-                error = AuthRepository.register(name, username, email, password, repeat, kvkk, birthYear)
+                error = AuthRepository.register(name, username, email, password, repeat, kvkk, birthDate)
                 busy = false
             }
         },
@@ -242,10 +239,7 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
 
     OrDivider()
 
-    OutlinedButton(
-        onClick = { error = AuthRepository.loginWithGoogle() },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text(stringResource(R.string.auth_google), color = colors.onSurface) }
+    GoogleSignInButton(onError = { error = it })
 
     SwitchLink(text = stringResource(R.string.register_have_account), action = stringResource(R.string.login_button), onClick = onGoToLogin)
 
@@ -253,9 +247,9 @@ private fun RegisterForm(onGoToLogin: () -> Unit) {
         KvkkDialog(onClose = { showKvkk = false })
     }
     if (pickingYear) {
-        BirthYearDialog(
-            current = birthYear,
-            onPick = { birthYear = it; error = null; pickingYear = false },
+        BirthDateDialog(
+            current = birthDate,
+            onPick = { birthDate = it; error = null; pickingYear = false },
             onDismiss = { pickingYear = false }
         )
     }

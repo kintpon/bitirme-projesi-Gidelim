@@ -47,21 +47,21 @@ class AuthRepositoryTest {
     @Test
     fun kayit_kvkkOnayiOlmadanOlmaz() {
         runSync { AuthRepository.logout() }
-        assertNotNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", false, 2000) })
+        assertNotNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", false, java.time.LocalDate.of(2000, 1, 1)) })
         assertFalse(AuthRepository.isLoggedIn)
     }
 
     @Test
     fun kayit_sifrelerAyniDegilseOlmaz() {
         runSync { AuthRepository.logout() }
-        assertNotNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim62", true, 2000) })
+        assertNotNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim62", true, java.time.LocalDate.of(2000, 1, 1)) })
         assertFalse(AuthRepository.isLoggedIn)
     }
 
     @Test
     fun kayit_basarili_profilOlusur() {
         runSync { AuthRepository.logout() }
-        assertNull(runSync { AuthRepository.register("Kübra A.", "kubra.a", "kubra@ornek.com", "gidelim26", "gidelim26", true, 2000) })
+        assertNull(runSync { AuthRepository.register("Kübra A.", "kubra.a", "kubra@ornek.com", "gidelim26", "gidelim26", true, java.time.LocalDate.of(2000, 1, 1)) })
         assertTrue(AuthRepository.isLoggedIn)
         assertEquals("Kübra A.", ProfileRepository.name)
         assertEquals("kubra.a", ProfileRepository.username)
@@ -69,24 +69,16 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun google_ileGiris_henuzHazirDegil() {
-        runSync { AuthRepository.logout() }
-        val message = AuthRepository.loginWithGoogle()
-        assertTrue(message.isNotBlank())
-        assertFalse(AuthRepository.isLoggedIn)
-    }
-
-    @Test
     fun kayit_alinmisKullaniciAdiylaOlmaz() {
         runSync { AuthRepository.logout() }
-        val error = runSync { AuthRepository.register("Ali", "alinmis", "ali@ornek.com", "gidelim26", "gidelim26", true, 2000) }
+        val error = runSync { AuthRepository.register("Ali", "alinmis", "ali@ornek.com", "gidelim26", "gidelim26", true, java.time.LocalDate.of(2000, 1, 1)) }
         assertEquals("Bu kullanıcı adı alınmış.", error)
         assertFalse(AuthRepository.isLoggedIn)
     }
 
     @Test
     fun cikisYapinca_profilTelefondanSilinir() {
-        runSync { AuthRepository.register("Kübra A.", "kubra.a", "kubra@ornek.com", "gidelim26", "gidelim26", true, 2000) }
+        runSync { AuthRepository.register("Kübra A.", "kubra.a", "kubra@ornek.com", "gidelim26", "gidelim26", true, java.time.LocalDate.of(2000, 1, 1)) }
         runSync { AuthRepository.logout() }
         assertEquals("ornekkullanici", ProfileRepository.username)
         assertEquals("", AuthRepository.email)

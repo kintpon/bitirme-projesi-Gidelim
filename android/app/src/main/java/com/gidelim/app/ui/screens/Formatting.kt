@@ -56,13 +56,32 @@ fun dayMonth(d: LocalDate): String =
 fun rangeText(from: LocalDate, to: LocalDate?): String =
     if (to == null || to == from) dayMonth(from) else "${dayMonth(from)} – ${dayMonth(to)}"
 
+// Doğum tarihi gibi tam tarih: "14 Mayıs 2003"  (İngilizce: "May 14, 2003")
+fun fullDate(d: LocalDate): String =
+    if (en) "${LONG_MONTHS_EN[d.monthValue - 1]} ${d.dayOfMonth}, ${d.year}"
+    else "${d.dayOfMonth} ${LONG_MONTHS_TR[d.monthValue - 1]} ${d.year}"
+
+// Bildirim zamanı: "Az önce", "5 dk önce", "2 saat önce", "3 gün önce"; bir haftadan eskiyse "2 Ara"
+// (İngilizce: "Just now", "5 min ago", "2 h ago", "3 d ago", "Dec 2")
+fun relativeTime(time: java.time.Instant, now: java.time.Instant = java.time.Instant.now()): String {
+    val minutes = java.time.Duration.between(time, now).toMinutes().coerceAtLeast(0)
+    return when {
+        minutes < 1 -> if (en) "Just now" else "Az önce"
+        minutes < 60 -> if (en) "$minutes min ago" else "$minutes dk önce"
+        minutes < 60 * 24 -> (minutes / 60).let { if (en) "$it h ago" else "$it saat önce" }
+        minutes < 60 * 24 * 7 -> (minutes / (60 * 24)).let { if (en) "$it d ago" else "$it gün önce" }
+        else -> dayMonth(time.atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+    }
+}
+
 // Takvim başlığı: "Aralık 2026"  (İngilizce: "December 2026")
 fun monthTitle(m: YearMonth): String =
     "${(if (en) LONG_MONTHS_EN else LONG_MONTHS_TR)[m.monthValue - 1]} ${m.year}"
 
 // Fiyat aralığı: "0 ₺ – 500 ₺"; üst uç en sondaysa "1000+ ₺"
+// Üst uç en sağdaysa "Sınırsız" ("No limit") yazar.
 fun priceRangeText(min: Int, max: Int): String =
-    "$min ₺ – " + if (max >= PRICE_MAX) "$PRICE_MAX+ ₺" else "$max ₺"
+    "$min ₺ – " + if (max >= PRICE_MAX) (if (SettingsRepository.uiEnglish) "No limit" else "Sınırsız") else "$max ₺"
 
 // 0 TL ise "Ücretsiz" ("Free"), değilse "350 ₺" gibi yazar.
 fun priceText(price: Int): String =

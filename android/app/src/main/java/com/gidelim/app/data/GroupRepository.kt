@@ -25,6 +25,7 @@ object GroupRepository {
     private val groups = mutableStateListOf<Group>()
     private val plans = mutableStateListOf<GroupPlan>()
     private val names = mutableStateMapOf<String, String>()
+    private val invites = mutableStateListOf<GroupInvite>()
 
     // Gruplar en az bir kez sunucudan geldi mi? (Gelene kadar ekranda bekleme gösterilir)
     var loaded by mutableStateOf(false)
@@ -34,10 +35,17 @@ object GroupRepository {
     val friends: List<Friend>
         get() = FriendRepository.friends()
 
+    // Kaçıncı yükleme. Aynı anda birden fazla yükleme olabiliyor (ekran açılınca başlayan yenileme sürerken
+    // kullanıcı öneri yapıp oy veriyor). Önce başlayan ama sonra biten yükleme eski veriyi getirir;
+    // onu yazarsak yeni öneri / oy listeden kaybolur. Bu yüzden sadece en son başlayan yüklemenin sonucu yazılır.
+    private var loadGeneration = 0
+
     // Sunucudan grupları ve planları al. İnternet yoksa hata fırlatır.
     // Gruptan çıkmış birinin eski oyu sayılmaz (sadece şu anki üyelerin oyları gösterilir).
     suspend fun refresh() {
+        val generation = ++loadGeneration
         val data = api.load()
+        if (generation != loadGeneration) return // bu arada daha yeni bir yükleme başladı; eski sonuç yazılmaz
         val members = data.groups.associate { it.id to it.memberIds.toSet() }
         groups.clear(); groups.addAll(data.groups)
         plans.clear()
@@ -46,6 +54,8 @@ object GroupRepository {
             p.copy(going = p.going intersect m, notGoing = p.notGoing intersect m)
         })
         names.clear(); names.putAll(data.names)
+        data.invites.forEach { if (it.inviteeId !in names) names[it.inviteeId] = it.inviteeName }
+        invites.clear(); invites.addAll(data.invites)
         loaded = true
     }
 
@@ -60,7 +70,8 @@ object GroupRepository {
 
     // Çıkışta / başka hesapla girişte: önceki kullanıcının grupları silinir
     fun clear() {
-        groups.clear(); plans.clear(); names.clear()
+        loadGeneration++ // çıkıştan önce başlamış bir yükleme eski kullanıcının gruplarını geri yazmasın
+        groups.clear(); plans.clear(); names.clear(); invites.clear()
         loaded = false
     }
 
@@ -80,6 +91,14 @@ object GroupRepository {
 
     fun plansFor(groupId: Int): List<GroupPlan> = plans.filter { it.groupId == groupId }
 
+    // Bana gelen grup davetleri (Gruplar ekranının üstünde, Katıl / Reddet)
+    fun invitesForMe(): List<GroupInvite> = invites.filter { it.inviteeId == ME }
+
+    // Yöneticinin gördüğü, gruba gönderilmiş ve henüz cevaplanmamış davetler
+    fun pendingInvites(groupId: Int): List<GroupInvite> = invites.filter { it.groupId == groupId && it.inviteeId != ME }
+
+    fun isInvited(groupId: Int, userId: String): Boolean = invites.any { it.groupId == groupId && it.inviteeId == userId }
+
     // "Gruba öner" ekranındaki arama: grup adında geçenler (Türkçe harf farkı önemsiz)
     fun searchMyGroups(query: String): List<Group> {
         val q = normalizeText(query.trim())
@@ -91,7 +110,7 @@ object GroupRepository {
 
     // ---- İşlemler (sunucuya gider; hata olursa fırlatır, ekran "yapılamadı" der) ----
 
-    // Yeni grup: kuran kişi (ME) üye ve yönetici olur. Yeni grubun id'sini döndürür.
+    // Yeni grup: kuran kişi (ME) üye ve yönetici olur; seçilen arkadaşlara davet gider. Yeni grubun id'sini döndürür.
     suspend fun createGroup(name: String, friendIds: List<String>): Int {
         val id = api.create(name.trim(), friendIds)
         refresh()
@@ -100,10 +119,26 @@ object GroupRepository {
 
     // --- Sadece yönetici ---
 
-    suspend fun addMembers(groupId: Int, friendIds: List<String>) {
+    // Arkadaşları gruba davet et (doğrudan eklenmezler; kabul edince üye olurlar).
+    // Biri davet edilemezse diğerleri yine davet edilir; sonra ilk hata fırlatılır (ekran mesajını gösterir).
+    suspend fun inviteMembers(groupId: Int, friendIds: List<String>) {
         val g = getGroup(groupId) ?: return
         if (!isAdmin(g)) return
-        friendIds.filter { it !in g.memberIds }.forEach { api.addMember(groupId, it) }
+        var firstError: Exception? = null
+        friendIds.filter { it !in g.memberIds && !isInvited(groupId, it) }.forEach { id ->
+            try {
+                api.invite(groupId, id)
+            } catch (e: Exception) {
+                if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+                if (firstError == null) firstError = e
+            }
+        }
+        refresh()
+        firstError?.let { throw it }
+    }
+
+    suspend fun cancelInvite(inviteId: Long) {
+        api.cancelInvite(inviteId)
         refresh()
     }
 
@@ -122,6 +157,13 @@ object GroupRepository {
     }
 
     // --- Herkes ---
+
+    // Gelen daveti cevapla: Katıl (gruba üye olunur) ya da Reddet. Sonra gruplar listesi yenilenir.
+    suspend fun respondInvite(inviteId: Long, accept: Boolean) {
+        if (invitesForMe().none { it.id == inviteId }) return
+        api.respondInvite(inviteId, accept)
+        refresh()
+    }
 
     // Gruptan ayrıl. Yönetici ayrılırsa yönetim en eski üyeye geçer (sunucu yapar).
     suspend fun leaveGroup(groupId: Int) {

@@ -17,17 +17,18 @@ import org.junit.Test
 
 // "Tercihlerin": bütçe, sevmediğin türler, boş zaman, doğum yılı, öğrenci, erişilebilir mekân.
 // Sunucudaki profile kaydedilir, girişte geri okunur, çıkışta silinir. Filtreleme / sıralama sunucuda.
-// Doğum yılı zorunlu: kayıtta sorulur, sonradan değiştirilebilir ama silinemez.
+// Doğum tarihi tercihlerle kaydedilmez (BirthDateTest); tercih kaydında olduğu gibi korunur.
 class PreferencesTest {
 
-    private val onlyYear = UserPreferences(birthYear = 2000) // kayıttan hemen sonraki hâl
+    private val born = java.time.LocalDate.of(2000, 1, 1)
+    private val onlyYear = UserPreferences(birthDate = born) // kayıttan hemen sonraki hâl
 
     private val full = UserPreferences(
         budgetMin = 100,
         budgetMax = 500,
         disliked = setOf(Category.SPOR),
         freeTime = setOf(FreeTime.WEEKDAY_EVENING, FreeTime.WEEKEND_DAY),
-        birthYear = 2003,
+        birthDate = java.time.LocalDate.of(2000, 1, 1),
         isStudent = true,
         prefersAccessible = true
     )
@@ -36,7 +37,7 @@ class PreferencesTest {
         val api = FakeAuthApi()
         AuthRepository.api = api
         runSync { AuthRepository.logout() }
-        assertNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", true, 2000) })
+        assertNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", true, java.time.LocalDate.of(2000, 1, 1)) })
         EventRepository.setInterests(interests)
         return api
     }
@@ -79,47 +80,14 @@ class PreferencesTest {
     }
 
     @Test
-    fun kayitta_dogumYiliProfileYazilir() {
+    fun tercihKaydinda_dogumTarihiKorunur() {
         val api = freshLogin()
         try {
-            assertEquals(onlyYear, ProfileRepository.preferences)
-            assertEquals(onlyYear, runSync { api.loadProfile() }!!.preferences)
-            assertFalse(ProfileRepository.needsBirthYear())
-        } finally {
-            runSync { AuthRepository.logout() }
-        }
-    }
-
-    @Test
-    fun kayitta_dogumYiliZorunlu() {
-        AuthRepository.api = FakeAuthApi()
-        runSync { AuthRepository.logout() }
-        assertNotNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", true, null) })
-        assertNotNull(runSync { AuthRepository.register("Kübra A.", "kubra", "kubra@ornek.com", "gidelim26", "gidelim26", true, 1900) })
-        assertFalse(AuthRepository.isLoggedIn)
-    }
-
-    @Test
-    fun dogumYiliSilinemez() {
-        val api = freshLogin()
-        try {
-            assertNotNull(runSync { ProfileRepository.savePreferences(UserPreferences()) })
-            assertEquals(onlyYear, runSync { api.loadProfile() }!!.preferences)
-            assertEquals(onlyYear, ProfileRepository.preferences)
-        } finally {
-            runSync { AuthRepository.logout() }
-        }
-    }
-
-    @Test
-    fun dogumYiliOlmayanEskiHesap_girisSorulur_kaydedilince_devam() {
-        val api = freshLogin()
-        try {
-            ProfileRepository.applyPreferences(UserPreferences()) // eski hesap gibi: doğum yılı yok
-            assertTrue(ProfileRepository.needsBirthYear())
-            assertNull(runSync { ProfileRepository.savePreferences(ProfileRepository.preferences.copy(birthYear = 1999)) })
-            assertFalse(ProfileRepository.needsBirthYear())
-            assertEquals(1999, runSync { api.loadProfile() }!!.preferences.birthYear)
+            // Ekran doğum tarihini hiç göndermese de (null) mevcut değer silinmez
+            assertNull(runSync { ProfileRepository.savePreferences(full.copy(birthDate = null)) })
+            assertEquals(born, ProfileRepository.preferences.birthDate)
+            assertEquals(born, runSync { api.loadProfile() }!!.preferences.birthDate)
+            assertFalse(ProfileRepository.needsBirthDate())
         } finally {
             runSync { AuthRepository.logout() }
         }
@@ -130,9 +98,9 @@ class PreferencesTest {
         val api = freshLogin()
         try {
             assertNull(runSync { ProfileRepository.savePreferences(full) })
-            // "Sınır yok" bütçe, tür / zaman seçilmemiş: null / boş olarak gider; doğum yılı kalır
-            assertNull(runSync { ProfileRepository.savePreferences(UserPreferences(birthYear = 2003)) })
-            assertEquals(UserPreferences(birthYear = 2003), runSync { api.loadProfile() }!!.preferences)
+            // "Sınırsız" bütçe, tür / zaman seçilmemiş: null / boş olarak gider; doğum tarihi kalır
+            assertNull(runSync { ProfileRepository.savePreferences(UserPreferences()) })
+            assertEquals(onlyYear, runSync { api.loadProfile() }!!.preferences)
         } finally {
             runSync { AuthRepository.logout() }
         }
@@ -183,18 +151,6 @@ class PreferencesTest {
         } finally {
             runSync { AuthRepository.logout() }
         }
-    }
-
-    @Test
-    fun dogumYili_aralikDisindaOlamaz() {
-        val max = ProfileRepository.birthYearMax()
-        val none = emptyList<Category>()
-        assertNotNull(ProfileRepository.validatePreferences(UserPreferences(), none)) // boş olamaz
-        assertNull(ProfileRepository.validatePreferences(UserPreferences(birthYear = ProfileRepository.BIRTH_YEAR_MIN), none))
-        assertNull(ProfileRepository.validatePreferences(UserPreferences(birthYear = max), none))
-        assertNotNull(ProfileRepository.validatePreferences(UserPreferences(birthYear = ProfileRepository.BIRTH_YEAR_MIN - 1), none))
-        assertNotNull(ProfileRepository.validatePreferences(UserPreferences(birthYear = max + 1), none))
-        assertEquals(java.time.LocalDate.now().year - 13, max)
     }
 
     // ---- Ana sayfa filtreleri (sunucuya gönderiliyor) ----

@@ -23,6 +23,10 @@ interface AuthApi {
     suspend fun isUsernameAvailable(username: String): Boolean
     suspend fun signUp(email: String, password: String, name: String, username: String)
     suspend fun signIn(email: String, password: String)
+    // Google ile giriş: telefonun Google hesap seçicisinden gelen kimlik jetonu (ID token) ile.
+    // rawNonce: jetonun tekrar kullanılmasını önleyen tek seferlik değer. Hesap ilk kez giriyorsa sunucu
+    // profili kendisi açar (kullanıcı adı e-postadan). Girilen hesabın e-postasını döndürür.
+    suspend fun signInWithGoogle(idToken: String, rawNonce: String): String
     suspend fun signOut()
     suspend fun deleteAccount()
     suspend fun loadProfile(): RemoteProfile?
@@ -32,7 +36,9 @@ interface AuthApi {
     fun currentUserId(): String?
     suspend fun updateProfile(name: String, username: String, bio: String)
     // Öneri tercihleri (bütçe, sevilmeyen türler, boş zaman, doğum yılı, öğrenci, erişilebilir mekân)
+    // Doğum tarihi hariç (o saveBirthDate ile ayrı kaydedilir)
     suspend fun savePreferences(p: UserPreferences)
+    suspend fun saveBirthDate(date: java.time.LocalDate)
     // Profil fotoğrafını yükler (512x512 JPEG), herkese açık adresini döndürür
     suspend fun uploadAvatar(jpeg: ByteArray): String
     suspend fun removeAvatar()
@@ -50,6 +56,12 @@ class FakeAuthApi : AuthApi {
         profile = RemoteProfile(name, username, "", emptyList())
     }
     override suspend fun signIn(email: String, password: String) {}
+    // Testlerde jeton "e-posta" olarak verilir; ilk girişte profil açılır (doğum yılı boş)
+    override suspend fun signInWithGoogle(idToken: String, rawNonce: String): String {
+        if (idToken.isBlank()) throw AuthException(AuthError.UNKNOWN)
+        if (profile == null) profile = RemoteProfile("Google Kullanıcı", idToken.substringBefore('@'), "", emptyList())
+        return idToken
+    }
     override suspend fun signOut() {}
     override suspend fun deleteAccount() { profile = null }
     override suspend fun loadProfile(): RemoteProfile? = profile
@@ -63,7 +75,10 @@ class FakeAuthApi : AuthApi {
         profile = profile?.copy(name = name, username = username, bio = bio)
     }
     override suspend fun savePreferences(p: UserPreferences) {
-        profile = profile?.copy(preferences = p)
+        profile = profile?.let { it.copy(preferences = p.copy(birthDate = it.preferences.birthDate, legacyBirthYear = it.preferences.legacyBirthYear)) }
+    }
+    override suspend fun saveBirthDate(date: java.time.LocalDate) {
+        profile = profile?.let { it.copy(preferences = it.preferences.copy(birthDate = date)) }
     }
     override suspend fun uploadAvatar(jpeg: ByteArray): String {
         val url = "https://ornek/avatars/$FAKE_USER_ID/avatar.jpg?v=${jpeg.size}"

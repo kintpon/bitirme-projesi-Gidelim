@@ -20,6 +20,7 @@ object FriendRepository {
     private val friendList = mutableStateListOf<Friend>()
     private val incoming = mutableStateListOf<FriendRequest>()
     private val outgoing = mutableStateListOf<FriendRequest>()
+    private val blockedList = mutableStateListOf<Friend>()
 
     // Listeler en az bir kez sunucudan geldi mi? (Gelene kadar ekranda bekleme gösterilir)
     var loaded by mutableStateOf(false)
@@ -46,7 +47,7 @@ object FriendRepository {
     // Çıkışta / başka hesapla girişte: önceki kullanıcının listeleri silinir
     // (bekleyen davet kalır: davet linkiyle açılıp sonra giriş yapılabilir)
     fun clear() {
-        friendList.clear(); incoming.clear(); outgoing.clear()
+        friendList.clear(); incoming.clear(); outgoing.clear(); blockedList.clear()
         loaded = false
     }
 
@@ -104,6 +105,30 @@ object FriendRepository {
     suspend fun removeFriend(id: String) {
         api.remove(id)
         refresh()
+    }
+
+    // ---- Engelleme ----
+
+    fun blockedUsers(): List<Friend> = blockedList.toList()
+
+    // Engellenenler listesini sunucudan al (Ayarlar > Engellenen kullanıcılar)
+    suspend fun refreshBlocked() {
+        val list = api.blocked()
+        blockedList.clear(); blockedList.addAll(list.sortedBy { normalizeText(it.name) })
+    }
+
+    // Engelle: arkadaşlık ve bekleyen istekler silinir, birbirinize istek gönderemezsiniz.
+    // Ortak gruplardan çıkarılmaz.
+    suspend fun block(id: String) {
+        api.block(id)
+        refresh()
+        refreshBlocked()
+    }
+
+    // Engeli kaldır (arkadaşlık geri gelmez; istersen yeniden istek gönderirsin)
+    suspend fun unblock(id: String) {
+        api.unblock(id)
+        refreshBlocked()
     }
 
     // ---- Davet bağlantısı / QR ----

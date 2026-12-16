@@ -1,18 +1,36 @@
 package com.gidelim.app.data
 
-// Kullanıcının grupları, öneriler (oylarıyla) ve üye adları (sunucudan bir seferde)
+// Bekleyen grup daveti. Davet edilen kendi davetlerini, yönetici kendi gruplarına gönderilenleri görür.
+data class GroupInvite(
+    val id: Long,
+    val groupId: Int,
+    val groupName: String,
+    val inviterId: String,
+    val inviterName: String,
+    val inviteeId: String,
+    val inviteeName: String
+)
+
+// Kullanıcının grupları, öneriler (oylarıyla), üye adları ve bekleyen davetler (sunucudan bir seferde)
 data class GroupData(
     val groups: List<Group>,
     val plans: List<GroupPlan>,
-    val names: Map<String, String> // kullanıcı id → ad (grup üyeleri ve öneren kişiler)
+    val names: Map<String, String>, // kullanıcı id → ad (grup üyeleri ve öneren kişiler)
+    val invites: List<GroupInvite> = emptyList()
 )
 
 // Grup işlemlerinin nereden yapıldığı. Uygulamada Supabase (remote/SupabaseGroupApi),
 // testlerde sahte (FakeGroupApi). GroupRepository sadece bu arayüzü bilir.
 interface GroupApi {
     suspend fun load(): GroupData
+    // Grubu kurar; memberIds'teki arkadaşlara davet gider (doğrudan eklenmezler)
     suspend fun create(name: String, memberIds: List<String>): Int
-    suspend fun addMember(groupId: Int, userId: String)
+    // Sadece yönetici, arkadaşını davet eder. Hata kodları: ALREADY_MEMBER, NOT_FRIEND, BLOCKED
+    suspend fun invite(groupId: Int, userId: String)
+    // Davet edilen kişi kabul / ret eder (kabulde gruba üye olur)
+    suspend fun respondInvite(inviteId: Long, accept: Boolean)
+    // Yönetici bekleyen daveti iptal eder
+    suspend fun cancelInvite(inviteId: Long)
     suspend fun removeMember(groupId: Int, userId: String)
     suspend fun delete(groupId: Int)
     // Yönetici ayrılırsa yönetim en eski üyeye geçer; kimse kalmazsa grup silinir (sunucu yapar)
@@ -32,8 +50,29 @@ class FakeGroupApi : GroupApi {
 
     private val groups = mutableListOf<G>()
     private val suggestions = mutableListOf<S>()
+    private val invites = mutableListOf<GroupInvite>()
     private var nextGroup = 1
     private var nextSuggestion = 1
+    private var nextInvite = 1L
+    // Testler için: davet edilemeyecek kişiler (engelleme)
+    val blockedIds = mutableSetOf<String>()
+
+    private fun nameOf(id: String) = FakeUsers.all.find { it.id == id }?.name ?: id
+
+    // Testler için: davet edilen kişi daveti kabul etti (gruba üye olur)
+    fun acceptInviteAs(userId: String, groupId: Int) {
+        val inv = invites.find { it.groupId == groupId && it.inviteeId == userId } ?: return
+        groups.find { it.id == groupId }?.members?.let { if (userId !in it) it.add(userId) }
+        invites.remove(inv)
+    }
+
+    // Testler için: başka bir yöneticinin beni (ya da birini) davet etmesi
+    fun inviteAs(adminId: String, groupId: Int, userId: String): Long {
+        val g = groups.first { it.id == groupId }
+        val inv = GroupInvite(nextInvite++, groupId, g.name, adminId, nameOf(adminId), userId, nameOf(userId))
+        invites.add(inv)
+        return inv.id
+    }
     private val me get() = AuthRepository.userId
 
     // Testler için: başka birinin yönettiği, benim de üye olduğum bir grup
@@ -66,15 +105,35 @@ class FakeGroupApi : GroupApi {
             )
         }
         val names = FakeUsers.all.associate { it.id to it.name }
-        return GroupData(mine.map { Group(it.id, it.name, it.members.toList(), it.adminId) }, plans, names)
+        val visible = invites.filter { it.inviteeId == me || groups.find { g -> g.id == it.groupId }?.adminId == me }
+        return GroupData(mine.map { Group(it.id, it.name, it.members.toList(), it.adminId) }, plans, names, visible)
     }
 
-    override suspend fun create(name: String, memberIds: List<String>): Int =
-        addGroupOf(me, name.trim(), memberIds)
+    override suspend fun create(name: String, memberIds: List<String>): Int {
+        val id = addGroupOf(me, name.trim(), emptyList())
+        memberIds.filter { it != me }.forEach { invite(id, it) }
+        return id
+    }
 
-    override suspend fun addMember(groupId: Int, userId: String) {
+    override suspend fun invite(groupId: Int, userId: String) {
         val g = requireAdmin(groupId)
-        if (userId !in g.members) g.members.add(userId)
+        if (userId in blockedIds) throw IllegalStateException("BLOCKED")
+        if (userId in g.members) throw IllegalStateException("ALREADY_MEMBER")
+        if (invites.none { it.groupId == groupId && it.inviteeId == userId }) {
+            invites.add(GroupInvite(nextInvite++, groupId, g.name, me, nameOf(me), userId, nameOf(userId)))
+        }
+    }
+
+    override suspend fun respondInvite(inviteId: Long, accept: Boolean) {
+        val inv = invites.find { it.id == inviteId && it.inviteeId == me } ?: throw IllegalStateException("INVITE_NOT_FOUND")
+        if (accept) groups.find { it.id == inv.groupId }?.members?.let { if (me !in it) it.add(me) }
+        invites.remove(inv)
+    }
+
+    override suspend fun cancelInvite(inviteId: Long) {
+        val inv = invites.find { it.id == inviteId } ?: throw IllegalStateException("INVITE_NOT_FOUND")
+        requireAdmin(inv.groupId)
+        invites.remove(inv)
     }
 
     override suspend fun removeMember(groupId: Int, userId: String) {
@@ -87,6 +146,7 @@ class FakeGroupApi : GroupApi {
         requireAdmin(groupId)
         groups.removeAll { it.id == groupId }
         suggestions.removeAll { it.groupId == groupId }
+        invites.removeAll { it.groupId == groupId }
     }
 
     override suspend fun leave(groupId: Int) {

@@ -25,6 +25,24 @@ import com.gidelim.app.R
 import com.gidelim.app.data.AuthRepository
 import com.gidelim.app.data.EventRepository
 import com.gidelim.app.data.FriendRepository
+import com.gidelim.app.data.NotificationRepository
+import com.gidelim.app.data.NotificationTarget
+import com.gidelim.app.ui.screens.NotificationsScreen
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.gidelim.app.data.SettingsRepository
 import com.gidelim.app.ui.screens.AssistantScreen
 import com.gidelim.app.ui.screens.AuthScreen
@@ -41,7 +59,7 @@ import com.gidelim.app.ui.screens.InterestsScreen
 import com.gidelim.app.ui.screens.LoadingView
 import com.gidelim.app.data.ProfileRepository
 import com.gidelim.app.ui.screens.PreferencesScreen
-import com.gidelim.app.ui.screens.BirthYearScreen
+import com.gidelim.app.ui.screens.BirthDateScreen
 import com.gidelim.app.ui.screens.ProfileScreen
 import com.gidelim.app.ui.screens.SettingsScreen
 import com.gidelim.app.ui.screens.ThemeScreen
@@ -61,7 +79,9 @@ private const val TAB_HOME = 0
 private const val TAB_ASSISTANT = 1
 private const val TAB_GROUPS = 2
 private const val TAB_PROFILE = 3
+private const val TAB_NOTIFICATIONS = 4 // alt menüde Gruplar ile Profil arasında
 
+@OptIn(ExperimentalMaterial3Api::class) // okunmamış bildirim rozeti (BadgedBox)
 @Composable
 fun GidelimApp() {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -82,8 +102,8 @@ fun GidelimApp() {
     // Profil sunucudan gelirken ilgi alanı ekranı yanlışlıkla açılmasın
     val needsOnboarding = loggedIn && !AuthRepository.syncing && !EventRepository.hasInterests()
     val showInterests = loggedIn && (needsOnboarding || editingInterests)
-    // Doğum yılı zorunlu: hesapta yoksa (eski hesap) önce o sorulur
-    val needsBirthYear = loggedIn && !AuthRepository.syncing && ProfileRepository.needsBirthYear()
+    // Doğum tarihi zorunlu: hesapta yoksa (eski hesap, Google ile ilk giriş) önce o sorulur
+    val needsBirthDate = loggedIn && !AuthRepository.syncing && ProfileRepository.needsBirthDate()
 
     // Telefonun geri tuşu: düzenleme ekranındaysa Profil'e, detaydaysa listeye döner.
     BackHandler(enabled = editingInterests && !needsOnboarding) { editingInterests = false }
@@ -96,9 +116,48 @@ fun GidelimApp() {
     BackHandler(enabled = showFriends && openEventId == null) { showFriends = false }
     BackHandler(enabled = showSettings && !showTheme && !showInterests && !editingPreferences) { showSettings = false }
 
+    // Bildirime dokununca (Bildirimler sekmesi ya da telefonun bildirimi) ilgili ekranı aç
+    fun openTarget(target: NotificationTarget) {
+        when (target) {
+            is NotificationTarget.Event -> openEventId = target.eventId
+            NotificationTarget.FriendRequests, NotificationTarget.Friends -> showFriends = true
+            is NotificationTarget.Group -> openGroupId = target.groupId
+            is NotificationTarget.GroupInvite -> selectedTab = TAB_GROUPS // davet kartı Gruplar'ın en üstünde
+        }
+    }
+    // Telefonun bildirimine dokunularak açıldıysa: giriş yapılmış ve hesap hazırsa git
+    val pushTarget = NotificationRepository.pendingTarget
+    LaunchedEffect(pushTarget, loggedIn, needsOnboarding, needsBirthDate) {
+        if (pushTarget != null && loggedIn && !needsOnboarding && !needsBirthDate) {
+            NotificationRepository.pendingTarget = null
+            openTarget(pushTarget)
+        }
+    }
+
+    // Android 13+: bildirim izni girişten sonra bir kez sorulur (vermezse uygulama içi bildirimler yine çalışır)
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val context = LocalContext.current
+    LaunchedEffect(loggedIn) {
+        if (loggedIn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Uygulamaya geri dönülünce okunmamış sayısı (rozet) güncellensin
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner, loggedIn) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && loggedIn) scope.launch { NotificationRepository.refreshCountQuietly() }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
+
     Scaffold(
         bottomBar = {
-            val onSubScreen = !loggedIn || needsBirthYear || openEventId != null || showInterests || showTheme || openGroupId != null ||
+            val onSubScreen = !loggedIn || needsBirthDate || openEventId != null || showInterests || showTheme || openGroupId != null ||
                 creatingGroup || showSettings || editingProfile || showFriends || prefsStep || editingPreferences
             if (!onSubScreen) {
                 NavigationBar {
@@ -133,6 +192,18 @@ fun GidelimApp() {
                         colors = navColors
                     )
                     NavigationBarItem(
+                        selected = selectedTab == TAB_NOTIFICATIONS,
+                        onClick = { selectedTab = TAB_NOTIFICATIONS },
+                        icon = {
+                            val unread = NotificationRepository.unreadCount
+                            BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
+                                Icon(painterResource(R.drawable.ic_notifications), contentDescription = null)
+                            }
+                        },
+                        label = { Text(stringResource(R.string.nav_notifications)) },
+                        colors = navColors
+                    )
+                    NavigationBarItem(
                         selected = selectedTab == TAB_PROFILE,
                         onClick = { selectedTab = TAB_PROFILE },
                         icon = { Icon(painterResource(R.drawable.ic_profile), contentDescription = null) },
@@ -159,7 +230,7 @@ fun GidelimApp() {
                 modifier = screenModifier
             )
             !loggedIn -> AuthScreen(modifier = screenModifier)
-            needsBirthYear -> BirthYearScreen(modifier = screenModifier)
+            needsBirthDate -> BirthDateScreen(modifier = screenModifier)
             showInterests -> InterestsScreen(
                 initial = EventRepository.getInterests().toSet(),
                 initialSubs = EventRepository.getSubInterests().toSet(),
@@ -251,6 +322,10 @@ fun GidelimApp() {
                 onOpenGroup = { openGroupId = it },
                 onCreateGroup = { creatingGroup = true },
                 onOpenFriends = { showFriends = true },
+                modifier = screenModifier
+            )
+            selectedTab == TAB_NOTIFICATIONS -> NotificationsScreen(
+                onOpen = { openTarget(it) },
                 modifier = screenModifier
             )
             else -> ProfileScreen(
