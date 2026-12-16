@@ -1,7 +1,7 @@
 """Adım 4: değerlendirme. Zamana göre bölme (%80/10/10), precision/recall/nDCG@5,10, kategori kapsamı.
 Karşılaştırma: popülerlik, SQL yedek önerici (recommend_events'in Python karşılığı), two-tower, two-tower+bonus+MMR.
 
-Çalıştırma: python evaluate.py  -> docs/YANKI_OLCUMLER.md (3 seed ortalaması ± std)
+Çalıştırma: python evaluate.py  -> ../docs/YANKI_OLCUMLER.md (3 seed ortalaması ± std)
 """
 import json
 import sys
@@ -81,5 +81,5 @@ if __name__ == "__main__":
     for name, title in (("val", "Doğrulama (%80-90 eğitim sonrası)"), ("test", "Test (son %10)")):
         res, n, nc = run(D, name, rk)
         md += [f"## {title}\n", table(res, n, nc), ""]
-    open("docs/YANKI_OLCUMLER.md", "w").write("\n".join(md))
+    open("../docs/YANKI_OLCUMLER.md", "w").write("\n".join(md))
     print("\n".join(md))

@@ -3,7 +3,7 @@ node_modules/
 .env.*
 **/supabase/.temp/
 **/supabase/.branches/
-data/
-models/
+ml/data/
+ml/models/
 __pycache__/
-llm_data/*.jsonl
+ml/llm_data/*.jsonl
