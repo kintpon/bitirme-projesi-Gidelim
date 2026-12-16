@@ -5,6 +5,7 @@ Sıralanamayan aday (modelin tanımadığı ya da puanlanmayan) döndürülmez; 
 """
 import os
 import time
+from datetime import date
 from contextlib import asynccontextmanager
 
 import numpy as np
@@ -51,37 +52,46 @@ def check_auth(authorization):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
-class RecReq(BaseModel):
-    user_id: str
-    limit: int = 10
+def from_backend(v):
+    """Backend (recommendations / assistant Edge Function) profili `profile` içinde, `disliked_categories` ve `age`
+    adlarıyla gönderir; burada servisin düz alanlarına çevrilir. Eski düz biçim de çalışır. Eski `birth_year` gelirse
+    isteğin `today` yılına (yoksa sistem tarihine) göre yaşa çevrilir."""
+    if not isinstance(v, dict):
+        return v
+    v = dict(v)
+    prof = v.pop("profile", None) or {}
+    for key, val in prof.items():
+        v.setdefault(key, val)
+    if "disliked_categories" in v:
+        v.setdefault("dislikes", v.pop("disliked_categories"))
+    by = v.pop("birth_year", None)
+    if by is not None and v.get("age") is None:
+        year = int(str(v.get("today") or date.today())[:4])
+        v["age"] = year - int(by)
+    return {k: x for k, x in v.items() if x is not None or k in ("budget_min", "budget_max", "age")}
+
+
+class Profile(BaseModel):
     interests: list[str] = []
     interest_tags: list[str] = []
     dislikes: list[str] = []
     free_time: list[str] = []
     budget_min: float | None = None
     budget_max: float | None = None
-    birth_year: int | None = None
+    age: int | None = None
     is_student: bool = False
     prefers_accessible: bool = False
-    candidate_event_ids: list[int] = []
 
     @model_validator(mode="before")
     @classmethod
-    def from_backend(cls, v):
-        """Backend (recommendations Edge Function) profili `profile` içinde, `disliked_categories` ve `age`
-        adlarıyla gönderir; burada servisin düz alanlarına çevrilir. Eski düz biçim de çalışmaya devam eder."""
-        if not isinstance(v, dict):
-            return v
-        v = dict(v)
-        prof = v.pop("profile", None) or {}
-        for key, val in prof.items():
-            v.setdefault(key, val)
-        if "disliked_categories" in v:
-            v.setdefault("dislikes", v.pop("disliked_categories"))
-        age = v.pop("age", None)
-        if age is not None and v.get("birth_year") is None:
-            v["birth_year"] = sp.YEAR - int(age)
-        return {k: x for k, x in v.items() if x is not None or k in ("budget_min", "budget_max", "birth_year")}
+    def _backend(cls, v):
+        return from_backend(v)
+
+
+class RecReq(Profile):
+    user_id: str
+    limit: int = 10
+    candidate_event_ids: list[int] = []
 
 
 def recommend(req: RecReq):
@@ -125,25 +135,22 @@ def recommend_endpoint(req: RecReq, authorization: str | None = Header(default=N
     return {"event_ids": recommend(req)}
 
 
-class AssistantReq(BaseModel):
+class AssistantReq(Profile):
     user_id: str = ""
     message: str
     history: list[dict] = []
-    interests: list[str] = []
-    interest_tags: list[str] = []
     today: str
     events: list[dict] = []
-
-
-def rank_ids(user_id, interests, interest_tags, ids, k):
-    if not ids:
-        return []
-    return recommend(RecReq(user_id=user_id, limit=k, interests=interests, interest_tags=interest_tags, candidate_event_ids=ids))
 
 
 @app.post("/assistant")
 def assistant_endpoint(req: AssistantReq, authorization: str | None = Header(default=None)):
     check_auth(authorization)
+    prof = req.model_dump(include=set(Profile.model_fields))
+
+    def rank_ids(user_id, interests, interest_tags, ids, k):   # istekteki profilin tamamıyla sıralar
+        return recommend(RecReq(user_id=user_id, limit=k, candidate_event_ids=ids, **prof)) if ids else []
+
     out = assistant.answer(req.model_dump(), rank_ids)
     return {"reply": out["reply"], "event_ids": out["event_ids"][:3]}
 

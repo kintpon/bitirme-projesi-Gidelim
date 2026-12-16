@@ -151,7 +151,7 @@ def make_users(rng) -> pd.DataFrame:
         rows.append(dict(user_id=str(uuid.UUID(int=int(rng.integers(0, 2**63)) << 64 | int(rng.integers(0, 2**63)), version=4)),
                          interests=interests, interest_tags=interest_tags, dislikes=dislikes,
                          budget_min=budget_min, budget_max=budget_max, free_time=free_time,
-                         birth_year=END.year - age, is_student=student,
+                         age=age, is_student=student,
                          prefers_accessible=bool(rng.random() < ACCESSIBLE_SHARE),
                          home_district=dist_names[rng.integers(len(dist_names))], spend_limit=round(spend),
                          is_random=bool(rng.random() < RANDOM_USER_SHARE)))
@@ -175,7 +175,7 @@ def preference(u, ev: pd.DataFrame, rng) -> np.ndarray:
 
 
 def hard_filter(u, ev: pd.DataFrame) -> np.ndarray:
-    age = END.year - u.birth_year
+    age = u.age
     return (~ev.category.isin(u.dislikes).to_numpy()
             & (ev.price.to_numpy() <= u.budget_max)
             & (ev.age_limit.fillna(0).to_numpy() <= age))
@@ -265,7 +265,7 @@ def main(out_dir="data"):
         inter[c] = inter[c].apply(pg_array)
     inter["rating"] = inter.rating.astype("Int64")
     cols = ["user_id", "event_id", "category", "action", "created_at", "attended", "rating", "interests",
-            "interest_tags", "dislikes", "budget_min", "budget_max", "free_time", "birth_year", "is_student",
+            "interest_tags", "dislikes", "budget_min", "budget_max", "free_time", "age", "is_student",
             "prefers_accessible"]
     out = Path(out_dir)
     out.mkdir(exist_ok=True)

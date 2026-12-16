@@ -2,12 +2,12 @@
 import numpy as np
 import torch
 
-from recsys_data import CATS, SLOTS, YEAR, multihot
+from recsys_data import CATS, SLOTS, multihot
 
 
 def has_profile(r):
     return bool(r.interests or r.interest_tags or r.dislikes or r.free_time or r.budget_max is not None
-                or r.birth_year is not None or r.is_student or r.prefers_accessible)
+                or r.age is not None or r.is_student or r.prefers_accessible)
 
 
 def user_vec(r, D, mean):
@@ -24,8 +24,8 @@ def user_vec(r, D, mean):
         x[0, n] = float(np.log1p(r.budget_min) / 8)
     if r.budget_max is not None:
         x[0, n + 1] = float(np.log1p(r.budget_max) / 8)
-    if r.birth_year is not None:
-        x[0, n + 2] = (YEAR - r.birth_year) / 60
+    if r.age is not None:
+        x[0, n + 2] = r.age / 60
     x[0, n + 3] = float(r.is_student)
     x[0, n + 4] = float(r.prefers_accessible)
     return x
@@ -38,8 +38,8 @@ def allowed_mask(r, D):
         ok &= ~np.isin(D.ev_cat, [CATS.index(c) for c in r.dislikes if c in CATS])
     if r.budget_max is not None:
         ok &= D.ev.price.to_numpy() <= r.budget_max
-    if r.birth_year is not None:
-        ok &= D.ev_age <= YEAR - r.birth_year
+    if r.age is not None:
+        ok &= D.ev_age <= r.age
     return ok
 
 

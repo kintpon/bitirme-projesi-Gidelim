@@ -8,7 +8,6 @@ import pandas as pd
 
 CATS = ["KONSER", "TIYATRO", "SPOR", "SERGI", "FESTIVAL", "ATOLYE", "STANDUP"]
 SLOTS = ["WEEKDAY_DAY", "WEEKDAY_EVENING", "WEEKEND_DAY", "WEEKEND_EVENING"]
-YEAR = 2026
 
 
 def arr(s):
@@ -57,7 +56,7 @@ class Data:
         self.ev_age = ev.age_limit.fillna(0).to_numpy()
         # kesin filtre matrisi (dislikes, bütçe, yaş) — uygulamadaki backend filtresiyle aynı
         dis = multihot([arr(x) for x in pr.dislikes], CATS) > 0
-        age = YEAR - pr.birth_year.to_numpy()
+        age = pr.age.to_numpy()
         self.allowed = (~dis[:, self.ev_cat]
                         & (ev.price.to_numpy()[None, :] <= pr.budget_max.to_numpy()[:, None])
                         & (self.ev_age[None, :] <= age[:, None]))
@@ -65,7 +64,7 @@ class Data:
     # ---------- özellikler ----------
     def user_features(self):
         pr = self.pr
-        num = np.stack([np.log1p(pr.budget_min) / 8, np.log1p(pr.budget_max) / 8, (YEAR - pr.birth_year) / 60,
+        num = np.stack([np.log1p(pr.budget_min) / 8, np.log1p(pr.budget_max) / 8, pr.age / 60,
                         pr.is_student.astype(float), pr.prefers_accessible.astype(float)], 1)
         return np.hstack([multihot([arr(x) for x in pr.interests], CATS),
                           multihot([arr(x) for x in pr.dislikes], CATS),
