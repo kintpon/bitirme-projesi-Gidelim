@@ -36,8 +36,8 @@ Servis gecikmesi: 60 adaylı istek ort. 2.3 ms (CPU), 5 sn sınırının çok al
 | Method | JSON valid | Filter exact | Categories | Dates | District | Tag cat. acc | Tag F1 | Latency |
 |---|---|---|---|---|---|---|---|---|
 | Rule-based assistant | 1.00 | 0.095 | 0.762 | 0.603 | 0.794 | 0.486 | 0.596 | — |
-| Qwen3.5-2B (QLoRA) | BEKLİYOR | | | | | | | |
-| Llama-3.2-3B-Instruct (QLoRA) | BEKLİYOR | | | | | | | |
+| Qwen3.5-2B (QLoRA) | 1.00 | 0.968 | 0.984 | 1.000 | 1.000 | 0.973 | 0.970 | 4.8 sn (en uzun 29.8) |
+| Llama-3.2-3B-Instruct (QLoRA) | 1.00 | 0.984 | 1.000 | 1.000 | 1.000 | 0.973 | 0.941 | 4.2 sn (en uzun 7.4) |
 
 ## 3b. Rapor için kısa açıklamalar (Yankı'dan istenenler)
 - **Alt türler (interest_tags) ayrı tutuluyor:** evet. `interests` (7 ana kategori) ve `interest_tags` (alt türler) profilde ayrı sütunlar, modelde ayrı girdi blokları (kategori çoklu-hot + etiket çoklu-hot); sıralamada ek olarak etiket eşleşme bonusu (0.2) var.
@@ -48,3 +48,5 @@ Servis gecikmesi: 60 adaylı istek ort. 2.3 ms (CPU), 5 sn sınırının çok al
 ## 4. Diğer
 - Servis artık istekte `dislikes, budget_min, budget_max, free_time, birth_year, is_student, prefers_accessible` kabul edip kesin filtreleri kendisi de uyguluyor (backend'deki filtre yine de gerekli, çifte güvenlik). Profil alanları henüz veritabanında yok (Tuğra'nın migration'ı bekleniyor); servis şimdilik
   sentetik CSV ile çalışıyor. Gerçek kullanıcı testi (10-20 kişi) yapılmadı.
+
+**LLM yorumu (olduğu gibi):** Test 100 elle yazılmış örnek (63 filtre, 37 etiket), eğitimle aynı üslupta; gerçek kullanıcı mesajlarında düşebilir. Fine-tune öncesi taban: Qwen filtre tam doğru 0.095, Llama 0.016. Fark iki model arasında 1-2 örnek. Eğitim (dizüstü RTX 3060 6 GB, 4-bit QLoRA): Qwen 280 dk (Windows'ta hızlı çekirdek yok), Llama 37 dk. Eğitim örneklerini Claude yazdı, ekip kontrol etmedi.
