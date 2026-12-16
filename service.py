@@ -1,8 +1,7 @@
 """Yankı ML servisi (FastAPI). RECOMMENDER_URL sözleşmesi: docs/YANKI_MODEL.md bölüm 2.
 
 Çalıştırma:  API_TOKEN=gizli uvicorn service:app --port 8000
-Veri kaynağı şimdilik yerel CSV (data/); Supabase bağlantısı sonra eklenecek. Bilinmeyen event id'leri
-modelde yok, bu yüzden sıralamanın sonuna adayların kendi sırasıyla eklenir.
+Sıralanamayan aday (modelin tanımadığı ya da puanlanmayan) döndürülmez; hiçbiri sıralanamazsa boş liste döner.
 """
 import os
 import time
@@ -89,7 +88,6 @@ def recommend(req: RecReq):
     D, cfg = ST["D"], ST["cfg"]
     cand_ids = list(dict.fromkeys(req.candidate_event_ids))
     known = [i for i in cand_ids if i in ST["eidx"]]
-    rest = [i for i in cand_ids if i not in ST["eidx"]]
     k = max(1, min(req.limit, 50))
     cand_idx = np.array([ST["eidx"][i] for i in known], int)
     if len(cand_idx):
@@ -113,9 +111,7 @@ def recommend(req: RecReq):
         out = [int(D.ev.id[i]) for i in ranked]
     else:
         out = []
-    blocked = set(known) - {int(D.ev.id[i]) for i in cand_idx}
-    out += [i for i in known if i not in out and i not in blocked] + rest   # model dışı adaylar sona; filtrelenenler girmez
-    return out[:k]
+    return out[:k]   # sadece puanlanıp sıralananlar; hiçbiri yoksa [] -> backend SQL yedeğine geçer
 
 
 @app.get("/health")
