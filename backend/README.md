@@ -35,6 +35,8 @@ backend/
       20261216000006_v4_blocks.sql      blocks, engelleme RPC'leri, v_blocked_users, çift yönlü engelleme
       20261216000007_v4_notifications_tab.sql
                                         mark_notifications_read, unread_notification_count
+      20261216000008_v4_create_group_skip_invalid.sql
+                                        create_group engelli / arkadaş olmayan kişileri sessizce atlar
     seed.sql                            20 örnek etkinlik (tarihler çalıştırılan güne göre)
     functions/
       delete-account/   hesabı + tüm verileri siler
@@ -122,7 +124,7 @@ Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
   - `invite_to_group(p_group_id, p_user_id)`: yalnızca grup yöneticisi arkadaşını davet eder (hata kodları: `NOT_GROUP_ADMIN`, `BLOCKED`, `ALREADY_MEMBER`, `NOT_FRIEND`; zaten davet varsa hata vermez).
   - `respond_group_invite(p_invite_id, p_accept)`: yalnızca davet edilen kabul/ret eder (`INVITE_NOT_FOUND`).
   - `cancel_group_invite(p_invite_id)`: yalnızca grup yöneticisi iptal eder (`INVITE_NOT_FOUND`, `NOT_GROUP_ADMIN`).
-  - `create_group`: yönetici doğrudan üye olur, `p_member_ids`'tekilere davet gönderilir.
+  - `create_group`: yönetici doğrudan üye olur, `p_member_ids` içindeki uygun arkadaşlara davet gönderilir (arkadaş olmayan ya da engelli kişiler sessizce atlanır).
   - `add_group_member` *(kullanımdan kalkacak)*: eski Android istemcisi bozulmasın diye `invite_to_group`'a yönlendirir.
   - Davet oluşunca davet edilene `GROUP_INVITE` bildirimi düşer (`data: {group_id, invite_id}`).
 - **Engelleme (`blocks`, `v_blocked_users`):**

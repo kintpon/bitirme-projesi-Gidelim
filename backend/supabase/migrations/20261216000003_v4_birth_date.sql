@@ -10,9 +10,13 @@
 alter table public.profiles
   add column if not exists birth_date date null;
 
+-- Geçerli 13+ aralığındaki mevcut birth_year kayıtlarını taşı; sınır dışındakiler null kalır
 update public.profiles
    set birth_date = make_date(birth_year, 12, 31)
- where birth_date is null and birth_year is not null;
+ where birth_date is null
+   and birth_year is not null
+   and make_date(birth_year, 12, 31) >= date '1900-01-01'
+   and make_date(birth_year, 12, 31) <= (public.today_tr() - interval '13 years')::date;
 
 alter table public.profiles
   drop constraint if exists profiles_birth_date_chk,

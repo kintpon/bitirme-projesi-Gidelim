@@ -43,6 +43,7 @@ for (const f of [
   "migrations/20261216000005_v4_group_invites.sql",
   "migrations/20261216000006_v4_blocks.sql",
   "migrations/20261216000007_v4_notifications_tab.sql",
+  "migrations/20261216000008_v4_create_group_skip_invalid.sql",
   "seed.sql",
 ]) {
   try {
@@ -366,18 +367,18 @@ await test("arkadaşlıklar sadece taraflara görünür", async () => {
 
 console.log("\nGruplar");
 let G, S;
-await test("grup oluştur -> yönetici üye, diğerleri davet edilir + GROUP_INVITE bildirimi", async () => {
+await test("grup oluştur -> yönetici üye, arkadaşlar davet edilir, arkadaş olmayanlar sessizce atlanır + GROUP_INVITE bildirimi", async () => {
   await as(A);
-  G = (await one("select create_group('Hafta sonu ekibi', $1::uuid[]) id", [[B]])).id;
+  // B arkadaş, D arkadaş değil -> grup yine de kurulur, yalnızca B davet edilir
+  G = (await one("select create_group('Hafta sonu ekibi', $1::uuid[]) id", [[B, D]])).id;
   const g = await one("select * from v_my_groups");
   assert.equal(g.is_admin, true);
   assert.equal(g.member_count, 1); // B henüz kabul etmedi
-  // Yönetici bekleyen davetleri v_group_invites'te görür
+  // Yönetici bekleyen davetleri v_group_invites'te görür (yalnızca B, D atlandı)
   const adminInv = await q("select * from v_group_invites where group_id = $1", [G]);
   assert.equal(adminInv.length, 1);
   assert.equal(adminInv[0].invitee_id, B);
   assert.equal(adminInv[0].group_name, "Hafta sonu ekibi");
-  await fails("select create_group('x', $1::uuid[])", [[D]], /NOT_FRIEND/);
   // D (ilgisiz kişi) davetleri göremez
   await as(D);
   assert.equal((await q("select * from v_group_invites")).length, 0);
@@ -721,6 +722,11 @@ await test("engelleme: arkadaşlık ve bekleyen davet/istek silinir, ortak grup 
   await fails("select send_friend_request($1)", [C], /BLOCKED/);
   await fails("select invite_to_group($1, $2)", [GPending, C], /BLOCKED/);
   assert.equal((await q("select * from search_users('can')")).length, 0);
+  // Engelli kişiyle create_group hata vermez; grup kurulur, engelli kişi sessizce atlanır (B davet edilir)
+  const GSkip = (await one("select create_group('Atla', $1::uuid[]) id", [[B, C]])).id;
+  const skipInvs = await q("select invitee_id from v_group_invites where group_id = $1", [GSkip]);
+  assert.deepEqual(skipInvs.map((r) => r.invitee_id), [B]);
+  await q("select delete_group($1)", [GSkip]);
   // Bekleyen arkadaşlık isteği de engellemede silinir
   await as(D);
   await q("select send_friend_request($1)", [C]);
