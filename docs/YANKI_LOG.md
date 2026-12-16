@@ -78,3 +78,6 @@ Kod dosyaları 500 satırı geçmez; geçecekse bölünür.
 ## Adım 9-10 — LLM eğitimi (2026-12-16, dizüstü RTX 3060 6 GB, 4-bit QLoRA)
 - Test 100 elle yazılmış örnek, taban → fine-tune. Qwen3.5-2B: filtre tam doğru 0.095→0.968, etiket F1 0.468→0.970, gecikme ort 4.8 / en uzun 29.8 sn, eğitim 280 dk. Llama-3.2-3B: 0.016→0.984, F1 0.264→0.941, 4.2 / 7.4 sn, 37 dk.
 - Seçim (kullanıcı): Llama-3.2-3B. `llm_train.py`: yeni transformers'ta `warmup_ratio` kalktığı için `warmup_steps=8` (150 adımın %5'i). Adapter/sonuç dosyaları laptopta models/ altında (git dışı). Test eğitimle aynı üslupta, gerçek kullanıcıda düşebilir.
+
+## Backend uyumu (2026-12-16)
+- Tuğra'nın `recommendations` fonksiyonu profili `profile` nesnesi içinde, `disliked_categories` ve `age` adlarıyla gönderiyor; servis düz `dislikes`/`birth_year` bekliyordu, profil yok sayılıyordu. `service.py` `RecReq`'e ön-dönüştürücü eklendi (`profile` düzleştirilir, `disliked_categories`→`dislikes`, `age`→`birth_year = 2026 - age`). Eski düz biçim de çalışıyor. Backend ve sahte istekle denendi.

@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import torch
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from ranking import KEYS, bonus_parts, cold_start, load_model, mmr
 import json
@@ -65,6 +65,24 @@ class RecReq(BaseModel):
     is_student: bool = False
     prefers_accessible: bool = False
     candidate_event_ids: list[int] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_backend(cls, v):
+        """Backend (recommendations Edge Function) profili `profile` içinde, `disliked_categories` ve `age`
+        adlarıyla gönderir; burada servisin düz alanlarına çevrilir. Eski düz biçim de çalışmaya devam eder."""
+        if not isinstance(v, dict):
+            return v
+        v = dict(v)
+        prof = v.pop("profile", None) or {}
+        for key, val in prof.items():
+            v.setdefault(key, val)
+        if "disliked_categories" in v:
+            v.setdefault("dislikes", v.pop("disliked_categories"))
+        age = v.pop("age", None)
+        if age is not None and v.get("birth_year") is None:
+            v["birth_year"] = sp.YEAR - int(age)
+        return {k: x for k, x in v.items() if x is not None or k in ("budget_min", "budget_max", "birth_year")}
 
 
 def recommend(req: RecReq):
