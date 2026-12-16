@@ -27,6 +27,16 @@ backend/
                                         profil tercihleri, events.age_limit, yaş filtresi, öneri sert filtreleri, v_training_interactions
       20261216000002_v3_hide_18plus_without_birth_year.sql
                                         birth_year boşken 18+ etkinliklerin gizlenmesi
+      20261216000003_v4_birth_date.sql  profiles.birth_date, kesin yaş (user_age), v_training_interactions sadeleştirme
+      20261216000004_v4_notification_enum.sql
+                                        notification_type'a GROUP_INVITE ekleme
+      20261216000005_v4_group_invites.sql
+                                        group_invites, davet RPC'leri, GROUP_INVITE bildirimi, v_group_invites
+      20261216000006_v4_blocks.sql      blocks, engelleme RPC'leri, v_blocked_users, çift yönlü engelleme
+      20261216000007_v4_notifications_tab.sql
+                                        mark_notifications_read, unread_notification_count
+      20261216000008_v4_create_group_skip_invalid.sql
+                                        create_group engelli / arkadaş olmayan kişileri sessizce atlar
     seed.sql                            20 örnek etkinlik (tarihler çalıştırılan güne göre)
     functions/
       delete-account/   hesabı + tüm verileri siler
@@ -35,7 +45,7 @@ backend/
       push/             FCM push bildirimi
     config.toml
   events_template.csv   etkinlikleri toplu girmek için CSV şablonu
-  tests/                SQL testleri (62 test, Docker gerekmez)
+  tests/                SQL testleri (64 test, Docker gerekmez)
 docs/
   KUBRA_MOBIL_ENTEGRASYON.md   her ekranın hangi çağrıyı yapacağı + Kotlin örnekleri
   YANKI_MODEL.md               öneri modeli ve asistanın giriş/çıkışı, verinin nereden alınacağı
@@ -87,12 +97,12 @@ Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
   - `budget_min`, `budget_max` (`int null`, `>= 0`, ikisi doluysa `budget_min <= budget_max`)
   - `disliked_categories` (`event_category[]`, varsayılan `'{}'`)
   - `free_time` (`text[]`, yalnızca `'WEEKDAY_DAY'`, `'WEEKDAY_EVENING'`, `'WEEKEND_DAY'`, `'WEEKEND_EVENING'`)
-  - `birth_year` (`smallint null`, `1900` ile içinde bulunulan yıl arasında; yaş hesabı `user_age(birth_year) = extract(year from today_tr()) - birth_year`)
+  - `birth_date` (`date null`, `'1900-01-01'` ile `today_tr() - 13 yıl` arasında; kesin yaş `user_age(birth_date, birth_year)` ile hesaplanır; `birth_year` yalnızca geçiş dönemi için korunuyor)
   - `is_student` (`boolean`, varsayılan `false`)
   - `prefers_accessible` (`boolean`, varsayılan `false`; yalnızca "erişilebilir mekânları öne çıkar" tercihi)
-- **Yaş filtresi (`search_events`):** Giriş yapmış kullanıcının `birth_year` değeri doluysa `age_limit > yaş` olan etkinlikler otomatik elenir; `birth_year` boşsa (veya giriş yapmamış çağrıda) `18+` (`age_limit >= 18`) etkinlikler sunucu tarafında gizlenir.
+- **Yaş filtresi (`search_events`):** Giriş yapmış kullanıcının yaşı (`birth_date`, yoksa `birth_year` yıl sonu varsayımı) biliniyorsa `age_limit > yaş` olan etkinlikler otomatik elenir; bilinmiyorsa (veya anonim çağrıda) `18+` (`age_limit >= 18`) etkinlikler sunucu tarafında gizlenir.
 - **Sert filtreler (`recommend_events`, `recommendations`, `assistant`):** Aday etkinlikler `disliked_categories` dışından, `budget_max` doluysa `price <= budget_max` ve yaş kuralıyla (`age_limit is null or age_limit <= coalesce(age, 17)`) süzülür.
-- **`recommendations` ve `assistant` isteklerindeki `profile` nesnesi:**
+- **`recommendations` ve `assistant` isteklerindeki `profile` nesnesi** (KVKK veri minimizasyonu gereği `birth_date` / `birth_year` gönderilmez, yalnızca hesaplanan `age` gider):
 
 ```json
 "profile": {
@@ -108,6 +118,23 @@ Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
 }
 ```
 
+## Grup davetleri, engelleme ve bildirimler sekmesi
+
+- **Grup davetleri (`group_invites`, `v_group_invites`):**
+  - `invite_to_group(p_group_id, p_user_id)`: yalnızca grup yöneticisi arkadaşını davet eder (hata kodları: `NOT_GROUP_ADMIN`, `BLOCKED`, `ALREADY_MEMBER`, `NOT_FRIEND`; zaten davet varsa hata vermez).
+  - `respond_group_invite(p_invite_id, p_accept)`: yalnızca davet edilen kabul/ret eder (`INVITE_NOT_FOUND`).
+  - `cancel_group_invite(p_invite_id)`: yalnızca grup yöneticisi iptal eder (`INVITE_NOT_FOUND`, `NOT_GROUP_ADMIN`).
+  - `create_group`: yönetici doğrudan üye olur, `p_member_ids` içindeki uygun arkadaşlara davet gönderilir (arkadaş olmayan ya da engelli kişiler sessizce atlanır).
+  - `add_group_member` *(kullanımdan kalkacak)*: eski Android istemcisi bozulmasın diye `invite_to_group`'a yönlendirir.
+  - Davet oluşunca davet edilene `GROUP_INVITE` bildirimi düşer (`data: {group_id, invite_id}`).
+- **Engelleme (`blocks`, `v_blocked_users`):**
+  - `block_user(p_user_id)` (`CANNOT_BLOCK_SELF`, `USER_NOT_FOUND`): engeller, iki yönlü arkadaşlık/istek ve bekleyen grup davetlerini siler (ortak gruplardan çıkarmaz).
+  - `unblock_user(p_user_id)`: engeli kaldırır (arkadaşlık geri gelmez).
+  - İki yönden birinde engel varsa `send_friend_request`, `accept_invite` ve `invite_to_group` `'BLOCKED'` döner; `search_users` tarafları birbirine göstermez; engellenen kişi `blocks` tablosunu göremez.
+- **Bildirimler sekmesi:**
+  - `mark_notifications_read(p_ids bigint[] default null)`: verilen id'leri (null ise kullanıcının tüm okunmamışlarını) okundu yapar.
+  - `unread_notification_count()`: okunmamış bildirim sayısını döner.
+
 ## Google ile giriş (Tuğra + Kübra)
 
 1. Google Cloud Console'da proje aç → **OAuth consent screen**.
@@ -118,7 +145,7 @@ Seed için SQL Editor'de `seed.sql`'i çalıştırmak yeterli.
 
 ## Bildirimler (adım 6)
 
-- Uygulama içi bildirimler zaten çalışıyor: arkadaşlık isteği / kabul, gruba etkinlik önerisi tetikleyicilerle `notifications` tablosuna düşer; "Katıldın mı?" her gün 10:00'da (`0005_cron.sql`) eklenir.
+- Uygulama içi bildirimler zaten çalışıyor: arkadaşlık isteği / kabul, gruba etkinlik önerisi ve grup daveti (`GROUP_INVITE`) tetikleyicilerle `notifications` tablosuna düşer; "Katıldın mı?" her gün 10:00'da (`0005_cron.sql`) eklenir.
 - Telefona push için:
   1. Firebase Console'da projeye Android uygulamasını ekle (Kübra `google-services.json`'ı alır).
   2. **Project settings → Service accounts → Generate new private key** → JSON.
@@ -149,3 +176,4 @@ Veritabanı değişikliği yapınca: yeni bir `migrations/2026..._aciklama.sql` 
 - [ ] Firebase projesi + push secret'ları
 - [ ] Davet web adresi (GitHub Pages) ve uygulama paket adı
 - [ ] Yankı: `RECOMMENDER_URL` ve `LLM_URL` (ya da fonksiyonların içine doğrudan) – bkz. `docs/YANKI_MODEL.md`
+- [ ] Geçiş temizliği: Android tam `birth_date` kullanımına geçtikten sonra `profiles.birth_year` sütununu ayrı bir migration ile silmek; `add_group_member` yerine `invite_to_group` kullanılınca `add_group_member`'ı kaldırmak
