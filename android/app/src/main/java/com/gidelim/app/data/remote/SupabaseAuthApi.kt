@@ -9,7 +9,9 @@ import com.gidelim.app.data.FreeTime
 import com.gidelim.app.data.UserPreferences
 import com.gidelim.app.data.RemoteProfile
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.providers.builtin.IDToken
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
@@ -34,7 +36,8 @@ private data class ProfileDto(
     @SerialName("budget_max") val budgetMax: Int? = null,
     @SerialName("disliked_categories") val dislikedCategories: List<String> = emptyList(),
     @SerialName("free_time") val freeTime: List<String> = emptyList(),
-    @SerialName("birth_year") val birthYear: Int? = null,
+    @SerialName("birth_date") val birthDate: String? = null, // "2003-05-14"
+    @SerialName("birth_year") val birthYear: Int? = null,   // geçiş dönemi (eski hesaplar)
     @SerialName("is_student") val isStudent: Boolean = false,
     @SerialName("prefers_accessible") val prefersAccessible: Boolean = false,
     @SerialName("avatar_url") val avatarUrl: String? = null,
@@ -57,10 +60,13 @@ private data class PreferencesUpdate(
     @SerialName("budget_max") val budgetMax: Int?,
     @SerialName("disliked_categories") val dislikedCategories: List<String>,
     @SerialName("free_time") val freeTime: List<String>,
-    @SerialName("birth_year") val birthYear: Int?,
     @SerialName("is_student") val isStudent: Boolean,
     @SerialName("prefers_accessible") val prefersAccessible: Boolean
 )
+
+// Doğum tarihi ISO biçiminde ("2003-05-14")
+@Serializable
+private data class BirthDateUpdate(@SerialName("birth_date") val birthDate: String)
 
 // avatar_url = null gönderilince fotoğraf kaldırılmış olur
 @Serializable
@@ -117,6 +123,17 @@ class SupabaseAuthApi : AuthApi {
         }
     }
 
+    // Google kimlik jetonu Supabase'e verilir; hesap yoksa sunucu açar (ad, fotoğraf Google'dan,
+    // kullanıcı adı e-postadan). nonce: jetonda özeti bulunan tek seferlik değerin kendisi.
+    override suspend fun signInWithGoogle(idToken: String, rawNonce: String): String = call {
+        db.auth.signInWith(IDToken) {
+            this.idToken = idToken
+            provider = Google
+            nonce = rawNonce
+        }
+        db.auth.currentUserOrNull()?.email ?: ""
+    }
+
     override suspend fun signOut() = call { db.auth.signOut() }
 
     // Sunucudaki "delete-account" fonksiyonu hesabı ve bütün verileri siler.
@@ -137,7 +154,8 @@ class SupabaseAuthApi : AuthApi {
                         budgetMax = it.budgetMax,
                         disliked = it.dislikedCategories.mapNotNull { n -> Category.entries.find { c -> c.name == n } }.toSet(),
                         freeTime = it.freeTime.mapNotNull { n -> FreeTime.entries.find { f -> f.name == n } }.toSet(),
-                        birthYear = it.birthYear,
+                        birthDate = it.birthDate?.let { d -> runCatching { java.time.LocalDate.parse(d.take(10)) }.getOrNull() },
+                        legacyBirthYear = it.birthYear,
                         isStudent = it.isStudent,
                         prefersAccessible = it.prefersAccessible
                     )
@@ -167,11 +185,16 @@ class SupabaseAuthApi : AuthApi {
                 budgetMax = p.budgetMax,
                 dislikedCategories = Category.entries.filter { it in p.disliked }.map { it.name },
                 freeTime = FreeTime.entries.filter { it in p.freeTime }.map { it.name },
-                birthYear = p.birthYear,
                 isStudent = p.isStudent,
                 prefersAccessible = p.prefersAccessible
             )
         ) { filter { eq("id", uid) } }
+        Unit
+    }
+
+    override suspend fun saveBirthDate(date: java.time.LocalDate) = call {
+        val uid = db.auth.currentUserOrNull()?.id ?: throw AuthException(AuthError.UNKNOWN)
+        db.from("profiles").update(BirthDateUpdate(date.toString())) { filter { eq("id", uid) } }
         Unit
     }
 

@@ -1,5 +1,8 @@
 package com.gidelim.app.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+
 import com.gidelim.app.data.DateStyle
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
@@ -38,6 +41,7 @@ import com.gidelim.app.R
 import com.gidelim.app.data.AuthRepository
 import com.gidelim.app.data.EventRepository
 import com.gidelim.app.data.LocationRepository
+import com.gidelim.app.data.ProfileRepository
 import com.gidelim.app.data.SettingsRepository
 import kotlinx.coroutines.launch
 
@@ -64,6 +68,7 @@ fun SettingsScreen(
     var showLocationSetup by remember { mutableStateOf(false) }
     var showLanguage by remember { mutableStateOf(false) }
     var showDateStyle by remember { mutableStateOf(false) }
+    var pickingBirthDate by remember { mutableStateOf(false) }
     val notSet = stringResource(R.string.settings_not_set)
     val language = AppLanguageSetting.current()
     val languageLabels = listOf(
@@ -76,6 +81,14 @@ fun SettingsScreen(
         DateStyle.TURKISH to "Türkçe (2 Ara, Cumartesi)",
         DateStyle.ENGLISH to "English (Dec 2, Saturday)"
     )
+    // Engellenen kullanıcılar: Ayarlar'ın içinde açılan alt sayfa (geri tuşu Ayarlar'a döner)
+    var showBlocked by remember { mutableStateOf(false) }
+    if (showBlocked) {
+        BackHandler { showBlocked = false }
+        BlockedUsersScreen(onBack = { showBlocked = false }, modifier = modifier)
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -133,17 +146,32 @@ fun SettingsScreen(
             }
         }
 
-        // Öneri tercihleri (bütçe, sevmediğin türler, boş zaman, doğum yılı, öğrenci, erişilebilir mekân)
+        // Öneri tercihleri (bütçe, sevmediğin türler, boş zaman, öğrenci, erişilebilir mekân) ve doğum tarihi
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = colors.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
-            SettingsRow(
-                title = stringResource(R.string.settings_prefs),
-                subtitle = stringResource(R.string.settings_prefs_desc),
-                onClick = onEditPreferences
-            )
+            Column {
+                SettingsRow(
+                    title = stringResource(R.string.settings_prefs),
+                    subtitle = stringResource(R.string.settings_prefs_desc),
+                    onClick = onEditPreferences
+                )
+                HorizontalDivider(color = colors.outline, modifier = Modifier.padding(horizontal = 16.dp))
+                // Yanlış girildiyse düzeltilebilir (aynı kurallar: 1900 öncesi / gelecek olamaz, en az 13 yaş)
+                SettingsRow(
+                    title = stringResource(R.string.settings_birth_date),
+                    subtitle = ProfileRepository.preferences.birthDate?.let { fullDate(it) } ?: notSet,
+                    onClick = { pickingBirthDate = true }
+                )
+                HorizontalDivider(color = colors.outline, modifier = Modifier.padding(horizontal = 16.dp))
+                SettingsRow(
+                    title = stringResource(R.string.settings_blocked),
+                    subtitle = stringResource(R.string.settings_blocked_desc),
+                    onClick = { showBlocked = true }
+                )
+            }
         }
 
         // Hesap
@@ -189,6 +217,19 @@ fun SettingsScreen(
         }
     }
 
+    if (pickingBirthDate) {
+        BirthDateDialog(
+            current = ProfileRepository.preferences.birthDate,
+            onPick = { date ->
+                pickingBirthDate = false
+                // Kaydedilince ana sayfadaki öneriler ve arama kendiliğinden yenilenir (yaş filtresi değişebilir)
+                scope.launch {
+                    ProfileRepository.saveBirthDate(date)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                }
+            },
+            onDismiss = { pickingBirthDate = false }
+        )
+    }
     if (showKvkk) {
         KvkkDialog(onClose = { showKvkk = false })
     }

@@ -25,7 +25,13 @@ class GroupRepositoryTest {
         runSync { GroupRepository.refresh() }
     }
 
-    private fun create(name: String, members: List<String>) = runSync { GroupRepository.createGroup(name, members) }
+    // Grubu kur; seçilen arkadaşlara davet gider, onlar da kabul etmiş olsun (üye olurlar)
+    private fun create(name: String, members: List<String>): Int {
+        val id = runSync { GroupRepository.createGroup(name, members) }
+        members.forEach { server.acceptInviteAs(it, id) }
+        runSync { GroupRepository.refresh() }
+        return id
+    }
 
     @Test
     fun yeniKullanici_grubuYok() {
@@ -45,9 +51,13 @@ class GroupRepositoryTest {
     }
 
     @Test
-    fun yonetici_kisiEklerVeCikarir() {
+    fun yonetici_davetEder_kabulEdenUyeOlur_veCikarabilir() {
         val id = create("Ekle Çıkar", listOf("u1"))
-        runSync { GroupRepository.addMembers(id, listOf("u2", "u3", "u1")) } // u1 zaten üye, tekrar eklenmemeli
+        runSync { GroupRepository.inviteMembers(id, listOf("u2", "u3", "u1")) } // u1 zaten üye, davet edilmez
+        assertEquals(listOf(ME, "u1"), GroupRepository.getGroup(id)!!.memberIds) // davet, doğrudan ekleme değil
+        assertEquals(listOf("u2", "u3"), GroupRepository.pendingInvites(id).map { it.inviteeId })
+        server.acceptInviteAs("u2", id); server.acceptInviteAs("u3", id)
+        runSync { GroupRepository.refresh() }
         assertEquals(listOf(ME, "u1", "u2", "u3"), GroupRepository.getGroup(id)!!.memberIds)
         runSync { GroupRepository.removeMember(id, "u2") }
         assertFalse("u2" in GroupRepository.getGroup(id)!!.memberIds)
@@ -120,7 +130,7 @@ class GroupRepositoryTest {
         assertNotNull(g)
         assertFalse(GroupRepository.isAdmin(g!!))
         val before = g.memberIds
-        runSync { GroupRepository.addMembers(id, listOf("u6")) }  // etkisiz olmalı
+        runSync { GroupRepository.inviteMembers(id, listOf("u6")) } // etkisiz olmalı
         runSync { GroupRepository.removeMember(id, "u5") }        // etkisiz olmalı
         runSync { GroupRepository.deleteGroup(id) }               // etkisiz olmalı
         assertEquals(before, GroupRepository.getGroup(id)!!.memberIds)

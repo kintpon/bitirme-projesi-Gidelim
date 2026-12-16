@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- Push bildirimleri (Android 13+ izin ister) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -43,6 +46,21 @@
                     android:host="davet" />
             </intent-filter>
         </activity>
+
+        <!-- Push bildirimleri: Firebase mesajları ve arka planda gösterilen bildirimin kanalı / simgesi -->
+        <service
+            android:name=".data.remote.GidelimMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="gidelim_alerts" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notifications" />
 
         <!-- Uygulama içi dil seçimi: Android 12 ve altında seçilen dili appcompat kendisi saklasın -->
         <service

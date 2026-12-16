@@ -84,4 +84,16 @@ class SupabaseFriendApi : FriendApi {
     override suspend fun acceptInvite(code: String) {
         db.postgrest.rpc("accept_invite", buildJsonObject { put("p_code", code) })
     }
+
+    override suspend fun block(userId: String) {
+        db.postgrest.rpc("block_user", buildJsonObject { put("p_user_id", userId) })
+    }
+
+    override suspend fun unblock(userId: String) {
+        db.postgrest.rpc("unblock_user", buildJsonObject { put("p_user_id", userId) })
+    }
+
+    // v_blocked_users: id, name, username, avatar_url (sadece benim engellediklerim)
+    override suspend fun blocked(): List<Friend> =
+        db.from("v_blocked_users").select().decodeList<UserDto>().map { it.toFriend() }
 }

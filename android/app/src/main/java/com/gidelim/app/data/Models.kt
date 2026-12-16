@@ -172,7 +172,10 @@ data class UserPreferences(
     val budgetMax: Int? = null,
     val disliked: Set<Category> = emptySet(),
     val freeTime: Set<FreeTime> = emptySet(),
-    val birthYear: Int? = null,
+    // Doğum tarihi (kayıtta sorulur, Ayarlar'dan düzeltilir; tercihler ekranında değişmez)
+    val birthDate: java.time.LocalDate? = null,
+    // Geçiş dönemi: eski hesaplarda sadece doğum yılı olabilir. Yalnızca "doğum bilgisi var mı" için kullanılır.
+    val legacyBirthYear: Int? = null,
     val isStudent: Boolean = false,
     val prefersAccessible: Boolean = false
 )

@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization) // sunucudan gelen JSON'u okumak için
+    alias(libs.plugins.google.services) // push bildirimleri: app/google-services.json (GitHub'a gitmez)
 }
 
 // Supabase adresi ve anahtarı local.properties'ten okunur (o dosya GitHub'a gitmez).
@@ -73,6 +74,13 @@ dependencies {
     // Etkinlik fotoğraflarını internetten yükleme
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // Google ile giriş (telefonun Google hesap seçicisi)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
+    // Push bildirimleri (Firebase Cloud Messaging)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

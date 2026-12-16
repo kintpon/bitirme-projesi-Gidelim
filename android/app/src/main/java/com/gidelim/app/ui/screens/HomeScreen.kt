@@ -72,6 +72,9 @@ import com.gidelim.app.data.Event
 import com.gidelim.app.data.EventRepository
 import com.gidelim.app.data.LocationRepository
 import com.gidelim.app.data.PRICE_MAX
+import com.gidelim.app.data.ProfileRepository
+import com.gidelim.app.data.PRICE_STEP
+import com.gidelim.app.data.priceLimitOrNull
 import com.gidelim.app.data.SettingsRepository
 import com.gidelim.app.ui.theme.cardPaletteFor
 import java.time.LocalDate
@@ -159,7 +162,8 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
     LaunchedEffect(
         HomeFilters.categories, HomeFilters.date, HomeFilters.onlyFree, HomeFilters.distance,
         HomeFilters.query, HomeFilters.customFrom, HomeFilters.customTo, HomeFilters.priceMin,
-        HomeFilters.priceMax, HomeFilters.studentOnly, HomeFilters.accessibleOnly, origin, retry
+        HomeFilters.priceMax, HomeFilters.studentOnly, HomeFilters.accessibleOnly, origin, retry,
+        ProfileRepository.preferences.birthDate // doğum tarihi değişince yaş filtresi değişebilir
     ) {
         if (HomeFilters.query.isNotBlank()) delay(400)
         loading = true
@@ -173,7 +177,7 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
                 from = HomeFilters.customFrom,
                 to = HomeFilters.customTo,
                 minPrice = HomeFilters.priceMin,
-                maxPrice = HomeFilters.priceMax.takeIf { it < PRICE_MAX },
+                maxPrice = priceLimitOrNull(HomeFilters.priceMax),
                 studentDiscount = HomeFilters.studentOnly,
                 accessible = HomeFilters.accessibleOnly
             )
@@ -188,7 +192,7 @@ fun HomeScreen(onEventClick: (Int) -> Unit, modifier: Modifier = Modifier) {
     }
 
     // "Senin için": ilgi alanları değişince ya da "Tekrar dene"de yeniden sorulur. Hata olursa bölüm gizlenir.
-    LaunchedEffect(EventRepository.getInterests(), retry) {
+    LaunchedEffect(EventRepository.getInterests(), retry, ProfileRepository.preferences.birthDate) {
         recommended = try {
             EventRepository.getRecommendedEvents()
         } catch (e: CancellationException) {
@@ -458,11 +462,11 @@ private fun FilterPanel(resultCount: Int, onDone: () -> Unit) {
         RangeSlider(
             value = HomeFilters.priceMin.toFloat()..HomeFilters.priceMax.toFloat(),
             onValueChange = { range ->
-                HomeFilters.priceMin = (range.start / 50).roundToInt() * 50
-                HomeFilters.priceMax = (range.endInclusive / 50).roundToInt() * 50
+                HomeFilters.priceMin = (range.start / PRICE_STEP).roundToInt() * PRICE_STEP
+                HomeFilters.priceMax = (range.endInclusive / PRICE_STEP).roundToInt() * PRICE_STEP
             },
             valueRange = 0f..PRICE_MAX.toFloat(),
-            steps = PRICE_MAX / 50 - 1,
+            steps = PRICE_MAX / PRICE_STEP - 1,
             enabled = !HomeFilters.onlyFree
         )
         Row(

@@ -21,6 +21,12 @@ interface FriendApi {
     suspend fun findByInviteCode(code: String): Friend?
     // Davet kabul: kod sahibiyle doğrudan arkadaş olunur
     suspend fun acceptInvite(code: String)
+    // Engelle: arkadaşlık ve bekleyen istekler silinir, birbirlerine istek gönderemezler (sunucu yapar).
+    // İki yönden birinde engel varsa istek / davet "BLOCKED" hatası verir; kimin engellediği söylenmez.
+    suspend fun block(userId: String)
+    suspend fun unblock(userId: String)
+    // Benim engellediklerim
+    suspend fun blocked(): List<Friend>
 }
 
 // Testlerdeki sahte kullanıcılar. Davet kodları "kod" + kullanıcı adı (noktasız).
@@ -49,6 +55,9 @@ class FakeFriendApi : FriendApi {
     private val rows = mutableListOf<Row>()
     private var nextId = 1L
     private val me get() = AuthRepository.userId
+    private val myBlocks = mutableSetOf<String>()      // benim engellediklerim
+    val blockedMe = mutableSetOf<String>()             // testler için: beni engelleyenler
+    private fun isBlocked(id: String) = id in myBlocks || id in blockedMe
 
     private fun user(id: String) = FakeUsers.all.find { it.id == id }
     private fun pair(a: String, b: String) =
@@ -71,13 +80,15 @@ class FakeFriendApi : FriendApi {
     override suspend fun search(query: String): List<Friend> {
         val q = normalizeText(query.trim().removePrefix("@"))
         if (q.isEmpty()) return emptyList()
-        return FakeUsers.all.filter { normalizeText(it.username).startsWith(q) || normalizeText(it.name).contains(q) }
+        return FakeUsers.all.filter { !isBlocked(it.id) }
+            .filter { normalizeText(it.username).startsWith(q) || normalizeText(it.name).contains(q) }
     }
 
     override suspend fun sendRequest(userId: String) {
         val r = pair(me, userId)
         when {
             user(userId) == null -> throw IllegalStateException("USER_NOT_FOUND")
+            isBlocked(userId) -> throw IllegalStateException("BLOCKED")
             r == null -> rows.add(Row(nextId++, me, userId, false))
             !r.accepted && r.to == me -> r.accepted = true // karşı taraf zaten istemiş
         }
@@ -104,7 +115,20 @@ class FakeFriendApi : FriendApi {
 
     override suspend fun acceptInvite(code: String) {
         val owner = findByInviteCode(code) ?: throw IllegalStateException("INVITE_NOT_FOUND")
+        if (isBlocked(owner.id)) throw IllegalStateException("BLOCKED")
         val r = pair(me, owner.id)
         if (r == null) rows.add(Row(nextId++, owner.id, me, true)) else r.accepted = true
     }
+
+    override suspend fun block(userId: String) {
+        if (user(userId) == null) throw IllegalStateException("USER_NOT_FOUND")
+        myBlocks.add(userId)
+        pair(me, userId)?.let { rows.remove(it) } // arkadaşlık ve bekleyen istekler silinir
+    }
+
+    override suspend fun unblock(userId: String) {
+        myBlocks.remove(userId) // arkadaşlık geri gelmez
+    }
+
+    override suspend fun blocked(): List<Friend> = myBlocks.mapNotNull { user(it) }
 }

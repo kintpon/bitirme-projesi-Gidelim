@@ -66,7 +66,8 @@ object ProfileRepository {
             budgetMax = p.getInt("pref_budget_max", -1).takeIf { it >= 0 },
             disliked = names(p.getString("pref_disliked", "")).mapNotNull { n -> Category.entries.find { it.name == n } }.toSet(),
             freeTime = names(p.getString("pref_free_time", "")).mapNotNull { n -> FreeTime.entries.find { it.name == n } }.toSet(),
-            birthYear = p.getInt("pref_birth_year", -1).takeIf { it > 0 },
+            birthDate = p.getString("pref_birth_date", null)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
+            legacyBirthYear = p.getInt("pref_birth_legacy_year", -1).takeIf { it > 0 },
             isStudent = p.getBoolean("pref_student", false),
             prefersAccessible = p.getBoolean("pref_accessible", false)
         )
@@ -76,31 +77,35 @@ object ProfileRepository {
 
     // ---- Öneri tercihleri ----
 
-    const val BIRTH_YEAR_MIN = 1930
-    // En genç kullanıcı 13 yaşında (daha küçükler uygulamayı kullanmıyor)
-    fun birthYearMax(): Int = java.time.LocalDate.now().year - 13
+    // Doğum tarihi: 1900-01-01'den önce olamaz, gelecekte olamaz, en az 13 yaş (güne göre).
+    val BIRTH_DATE_MIN: java.time.LocalDate = java.time.LocalDate.of(1900, 1, 1)
+    const val MIN_AGE = 13
 
-    // Doğum yılı zorunlu (kayıtta sorulur; yaş sınırlı etkinlikleri gizlemek için). Hata mesajı ya da null.
-    fun validateBirthYear(year: Int?): String? = when {
-        year == null -> localized("Doğum yılını seç.", "Choose your year of birth.")
-        year !in BIRTH_YEAR_MIN..birthYearMax() ->
-            localized("Doğum yılı $BIRTH_YEAR_MIN ile ${birthYearMax()} arasında olmalı.", "Birth year must be between $BIRTH_YEAR_MIN and ${birthYearMax()}.")
+    // En geç doğum tarihi: bugün 13 yaşını dolduranlar (13. doğum günü bugün olan da olur)
+    fun birthDateMax(today: java.time.LocalDate = java.time.LocalDate.now()): java.time.LocalDate = today.minusYears(MIN_AGE.toLong())
+
+    // Doğum tarihi zorunlu (kayıtta sorulur; yaş sınırlı etkinlikleri gizlemek için). Hata mesajı ya da null.
+    fun validateBirthDate(date: java.time.LocalDate?, today: java.time.LocalDate = java.time.LocalDate.now()): String? = when {
+        date == null -> localized("Doğum tarihini seç.", "Choose your date of birth.")
+        date.isBefore(BIRTH_DATE_MIN) -> localized("Doğum tarihi 1900'den önce olamaz.", "Date of birth can't be before 1900.")
+        date.isAfter(today) -> localized("Doğum tarihi gelecekte olamaz.", "Date of birth can't be in the future.")
+        date.isAfter(birthDateMax(today)) -> localized("Gidelim'i kullanmak için en az $MIN_AGE yaşında olmalısın.", "You must be at least $MIN_AGE to use Gidelim.")
         else -> null
     }
 
     // Tercihler geçerli mi? Hata mesajı ya da null. interests: kullanıcının ilgi alanları
-    // (bir kategori hem ilgi alanı hem sevilmeyen olamaz). Doğum yılı boş olamaz.
+    // (bir kategori hem ilgi alanı hem sevilmeyen olamaz). Doğum tarihi burada kaydedilmez.
     fun validatePreferences(p: UserPreferences, interests: Collection<Category>): String? = when {
         p.budgetMin != null && p.budgetMin < 0 -> localized("Bütçe eksi olamaz.", "Budget can't be negative.")
         p.budgetMin != null && p.budgetMax != null && p.budgetMin > p.budgetMax ->
             localized("En düşük bütçe en yüksekten büyük olamaz.", "Minimum budget can't be higher than maximum.")
-        validateBirthYear(p.birthYear) != null -> validateBirthYear(p.birthYear)
         p.disliked.any { it in interests } ->
             localized("Bir tür hem ilgi alanın hem sevmediğin olamaz.", "A category can't be both an interest and disliked.")
         else -> null
     }
 
     // Tercihleri kaydet: önce sunucuya, başarılıysa telefona. Başarılıysa null, değilse hata mesajı.
+    // Doğum tarihi tercihlerle kaydedilmez; eldeki değer olduğu gibi korunur.
     suspend fun savePreferences(p: UserPreferences): String? {
         validatePreferences(p, EventRepository.getInterests())?.let { return it }
         try {
@@ -109,12 +114,27 @@ object ProfileRepository {
             if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             return AuthRepository.errorText((e as? AuthException)?.code ?: AuthError.UNKNOWN)
         }
-        applyPreferences(p)
+        applyPreferences(p.copy(birthDate = preferences.birthDate, legacyBirthYear = preferences.legacyBirthYear))
         return null
     }
 
-    // Hesapta doğum yılı yok (eski hesap ya da kayıtta sunucuya gidemedi): girişte bir kez sorulur.
-    fun needsBirthYear(): Boolean = preferences.birthYear == null
+    // Doğum tarihini kaydet (doğum tarihi ekranı, Ayarlar'dan düzeltme). Başarılıysa null, değilse hata mesajı.
+    // Değişince yaş filtresi değişebilir: ana sayfa önerileri ve aramayı preferences.birthDate'e bakarak yeniler.
+    suspend fun saveBirthDate(date: java.time.LocalDate?): String? {
+        validateBirthDate(date)?.let { return it }
+        try {
+            AuthRepository.api.saveBirthDate(date!!)
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+            return AuthRepository.errorText((e as? AuthException)?.code ?: AuthError.UNKNOWN)
+        }
+        applyPreferences(preferences.copy(birthDate = date))
+        return null
+    }
+
+    // Hesapta doğum bilgisi yok (eski hesap ya da kayıtta sunucuya gidemedi): girişte bir kez sorulur.
+    // Geçiş döneminde sadece doğum yılı olan hesaplara tekrar sorulmaz.
+    fun needsBirthDate(): Boolean = preferences.birthDate == null && preferences.legacyBirthYear == null
 
     // Sunucudan gelen tercihler (girişte) ya da kaydedilenler: al, telefona da yaz.
     fun applyPreferences(p: UserPreferences) {
@@ -124,7 +144,9 @@ object ProfileRepository {
             ?.putInt("pref_budget_max", p.budgetMax ?: -1)
             ?.putString("pref_disliked", p.disliked.joinToString(",") { it.name })
             ?.putString("pref_free_time", p.freeTime.joinToString(",") { it.name })
-            ?.putInt("pref_birth_year", p.birthYear ?: -1)
+            ?.putString("pref_birth_date", p.birthDate?.toString())
+            ?.putInt("pref_birth_legacy_year", p.legacyBirthYear ?: -1)
+            ?.remove("pref_birth_year") // eski sürümün anahtarı
             ?.putBoolean("pref_student", p.isStudent)
             ?.putBoolean("pref_accessible", p.prefersAccessible)
             ?.apply()
@@ -199,6 +221,7 @@ object ProfileRepository {
             ?.remove("pref_student")?.remove("pref_accessible")
             ?.remove("pref_budget_min")?.remove("pref_budget_max")?.remove("pref_disliked")
             ?.remove("pref_free_time")?.remove("pref_birth_year")
+            ?.remove("pref_birth_date")?.remove("pref_birth_legacy_year")
             ?.apply()
     }
 

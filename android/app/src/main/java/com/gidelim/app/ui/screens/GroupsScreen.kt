@@ -3,6 +3,15 @@
 
 package com.gidelim.app.ui.screens
 
+import com.gidelim.app.data.GroupInvite
+import com.gidelim.app.data.ServerErrors
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.launch
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -145,9 +154,15 @@ fun GroupsScreen(
                 }
             }
         }
+        // Bana gelen grup davetleri: Katıl / Reddet (kabulde gruplar listesi yenilenir)
+        val myInvites = GroupRepository.invitesForMe()
+        if (myInvites.isNotEmpty()) {
+            item { Text(stringResource(R.string.groups_invites_for_me), style = MaterialTheme.typography.titleMedium) }
+            items(myInvites, key = { "inv${it.id}" }) { invite -> GroupInviteCard(invite) }
+        }
         if (!GroupRepository.loaded) {
             item { if (loadFailed) ErrorView(onRetry = { retry++ }) else LoadingView() }
-        } else if (groups.isEmpty()) {
+        } else if (groups.isEmpty() && myInvites.isEmpty()) {
             item {
                 Text(
                     text = stringResource(R.string.groups_empty),
@@ -249,7 +264,7 @@ fun CreateGroupScreen(
         Button(
             onClick = {
                 var newId = 0
-                action.run(onSuccess = { onCreated(newId) }) {
+                action.run(onSuccess = { onCreated(newId) }, errors = INVITE_ERRORS) {
                     newId = GroupRepository.createGroup(name, selected.toList())
                 }
             },
@@ -280,8 +295,17 @@ fun GroupDetailScreen(
     onEventClick: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Açılınca grubu sunucudan yenile (yeni oylar / öneriler görünsün)
-    LaunchedEffect(groupId) { GroupRepository.refreshQuietly() }
+    // Açılınca ve uygulamaya geri dönülünce (arka plandan, bildirimden) grubu sunucudan yenile:
+    // başka üyelerin yeni önerileri / oyları görünsün. Gözlemci eklenince uygulama açıksa hemen bir kez çalışır.
+    val lifecycleOwner = LocalContext.current as? LifecycleOwner
+    val resumeScope = rememberCoroutineScope()
+    DisposableEffect(lifecycleOwner, groupId) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeScope.launch { GroupRepository.refreshQuietly() }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
 
     val group = GroupRepository.getGroup(groupId)
     if (group == null || ME !in group.memberIds) {
@@ -461,6 +485,42 @@ private fun GroupInfoScreen(
                 }
             }
         }
+        // Bekleyen davetler (sadece yönetici görür): "Davet edildi" + İptal et
+        val pendingInvites = if (isAdmin) GroupRepository.pendingInvites(groupId) else emptyList()
+        if (pendingInvites.isNotEmpty()) {
+            item { Text(stringResource(R.string.groups_pending_invites), style = MaterialTheme.typography.titleMedium) }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        pendingInvites.forEach { invite ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Avatar(invite.inviteeId)
+                                Column(
+                                    modifier = Modifier
+                                        .padding(start = 12.dp)
+                                        .weight(1f)
+                                ) {
+                                    Text(invite.inviteeName, style = MaterialTheme.typography.bodyLarge)
+                                    Text(stringResource(R.string.groups_invited), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                }
+                                TextButton(enabled = !action.busy, onClick = { action.run { GroupRepository.cancelInvite(invite.id) } }) {
+                                    Text(stringResource(R.string.groups_cancel_invite), color = colors.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             Column(modifier = Modifier.padding(top = 8.dp)) {
                 TextButton(onClick = { confirmLeave = true }) {
@@ -524,7 +584,7 @@ private fun GroupInfoScreen(
     // --- Kişi ekleme paneli (sadece yönetici) ---
     if (showAddMembers) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val candidates = GroupRepository.friends.filter { it.id !in group.memberIds }
+        val candidates = GroupRepository.friends.filter { it.id !in group.memberIds && !GroupRepository.isInvited(groupId, it.id) }
         var picked by remember { mutableStateOf(setOf<String>()) }
         ModalBottomSheet(onDismissRequest = { showAddMembers = false }, sheetState = sheetState) {
             Column(
@@ -560,14 +620,63 @@ private fun GroupInfoScreen(
                 if (candidates.isNotEmpty()) {
                     Button(
                         onClick = {
-                            action.run(onSuccess = { showAddMembers = false }) { GroupRepository.addMembers(groupId, picked.toList()) }
+                            action.run(onSuccess = { showAddMembers = false }, errors = INVITE_ERRORS) { GroupRepository.inviteMembers(groupId, picked.toList()) }
                         },
                         enabled = picked.isNotEmpty() && !action.busy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
-                    ) { Text(if (picked.isEmpty()) stringResource(R.string.common_add) else pluralStringResource(R.plurals.add_n_people, picked.size, picked.size)) }
+                    ) { Text(if (picked.isEmpty()) stringResource(R.string.groups_invite_button) else pluralStringResource(R.plurals.add_n_people, picked.size, picked.size)) }
                 }
+            }
+        }
+    }
+}
+
+// Davet hatalarının ekranda görünecek mesajları. BLOCKED'da kimin kimi engellediği söylenmez.
+private val INVITE_ERRORS = mapOf(
+    ServerErrors.ALREADY_MEMBER to R.string.error_already_member,
+    ServerErrors.NOT_FRIEND to R.string.error_not_friend,
+    ServerErrors.BLOCKED to R.string.error_invite_blocked
+)
+
+// Bana gelen grup daveti: "Elif seni davet etti" + Katıl / Reddet.
+// Bildirimler sekmesinden de aynı kart kullanılır.
+@Composable
+fun GroupInviteCard(invite: GroupInvite, onJoined: (Int) -> Unit = {}) {
+    val colors = MaterialTheme.colorScheme
+    val action = rememberServerAction()
+    val notFound = mapOf(ServerErrors.INVITE_NOT_FOUND to R.string.error_invite_not_found)
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(invite.groupName, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(R.string.groups_invite_from, invite.inviterName),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    enabled = !action.busy,
+                    onClick = { action.run(errors = notFound) { GroupRepository.respondInvite(invite.id, accept = false) } },
+                    modifier = Modifier.weight(1f)
+                ) { Text(stringResource(R.string.groups_invite_decline), color = colors.onSurface) }
+                Button(
+                    enabled = !action.busy,
+                    onClick = {
+                        action.run(onSuccess = { onJoined(invite.groupId) }, errors = notFound) {
+                            GroupRepository.respondInvite(invite.id, accept = true)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text(stringResource(R.string.groups_invite_join)) }
             }
         }
     }

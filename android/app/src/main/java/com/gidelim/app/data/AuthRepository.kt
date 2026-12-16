@@ -110,14 +110,14 @@ object AuthRepository {
         password: String,
         passwordRepeat: String,
         acceptedKvkk: Boolean,
-        birthYear: Int?
+        birthDate: java.time.LocalDate?
     ): String? {
         ProfileRepository.validateName(name)?.let { return it }
         ProfileRepository.validateUsername(username)?.let { return it }
         validateEmail(email)?.let { return it }
         validatePassword(password)?.let { return it }
         validatePasswordRepeat(password, passwordRepeat)?.let { return it }
-        ProfileRepository.validateBirthYear(birthYear)?.let { return it }
+        ProfileRepository.validateBirthDate(birthDate)?.let { return it }
         if (!acceptedKvkk) return localized("Devam etmek için aydınlatma metnini okuduğunu işaretlemelisin.", "To continue, confirm that you have read the privacy notice.")
         try {
             if (!api.isUsernameAvailable(username)) return errorText(AuthError.USERNAME_TAKEN)
@@ -126,10 +126,10 @@ object AuthRepository {
             rethrowIfCancelled(e)
             return errorText(e.toAuthError())
         }
-        // Doğum yılı profile yazılır (aşağıdaki syncProfile geri okur). Sunucuya gidemezse hesap yine
-        // açılır; doğum yılı boş kaldığı için uygulama girişte tekrar sorar.
+        // Doğum tarihi profile yazılır (aşağıdaki syncProfile geri okur). Sunucuya gidemezse hesap yine
+        // açılır; doğum tarihi boş kaldığı için uygulama girişte tekrar sorar.
         try {
-            api.savePreferences(UserPreferences(birthYear = birthYear))
+            api.saveBirthDate(birthDate!!)
         } catch (e: Exception) {
             rethrowIfCancelled(e)
         }
@@ -140,9 +140,20 @@ object AuthRepository {
         return null
     }
 
-    // Google ile giriş: Tuğra Google Cloud ayarını yapınca bağlanacak (SHA-1 gerekiyor).
-    fun loginWithGoogle(): String =
-        localized("Google ile giriş henüz hazır değil, e-posta ile devam et.", "Google sign-in isn't ready yet, continue with email.")
+    // Google ile giriş: ekran (GoogleSignIn.kt) telefonun hesap seçicisinden jetonu alır, burası sunucuya verir.
+    // İlk kez giren Google hesabında doğum yılı yoktur; uygulama girişten sonra onu sorar.
+    suspend fun loginWithGoogle(idToken: String, rawNonce: String): String? {
+        val accountEmail = try {
+            api.signInWithGoogle(idToken, rawNonce)
+        } catch (e: Exception) {
+            rethrowIfCancelled(e)
+            return errorText(e.toAuthError())
+        }
+        clearLocalUserData() // telefonda önceki kullanıcıdan kalanlar silinsin
+        setLoggedIn(accountEmail)
+        syncProfile()
+        return null
+    }
 
     // Girişten sonra: sunucudaki profili ve ilgi alanlarını telefona al.
     // Sunucuda ilgi alanı yok ama telefonda varsa (ör. eski sürümden) sunucuya gönder.
@@ -218,6 +229,7 @@ object AuthRepository {
     }
 
     suspend fun logout() {
+        NotificationRepository.unregisterDevice() // oturum kapanmadan: bu telefona artık push gelmesin
         try {
             api.signOut()
         } catch (e: Exception) {
@@ -234,6 +246,7 @@ object AuthRepository {
         ProfileRepository.reset()
         FriendRepository.clear()
         GroupRepository.clear()
+        NotificationRepository.clear()
     }
 
     private fun setLoggedIn(newEmail: String) {
